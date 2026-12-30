@@ -1,0 +1,4 @@
+// As in the program that Unreal Engine puts on top of a packaged game.
+#pragma code_page(65001)
+201 10 { L"Phoenix\\Binaries\\Win64\\Wizard.exe" }
+202 10 { L"Phoenix" }

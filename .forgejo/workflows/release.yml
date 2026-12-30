@@ -1,0 +1,42 @@
+# Makes the release of the version that main is at, here and on GitHub, from the setup that was sent
+# along with it. Does nothing if both are there already. Never add a pull_request trigger, and never
+# approve a run for one: it would bring its own workflow to the runner, which is only for this repository.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release, such as v1.3.1. Empty for the version of main'
+        type: string
+        default: ''
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: unpauz0r
+    timeout-minutes: 20
+    steps:
+      - name: Get the script
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$SERVER/$REPO.git" "$SHA"
+          git checkout -q FETCH_HEAD
+        env:
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+
+      - name: Make the release here and on GitHub
+        run: sh .forgejo/release.sh "$TAG"
+        env:
+          TAG: ${{ inputs.tag }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SERVER_TOKEN: ${{ github.token }}
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}

@@ -1,0 +1,6 @@
+# Keep vendored files byte-identical so their recorded SHA-256 stays valid.
+third_party/nlohmann/** -text
+third_party/doctest/** -text
+
+# Scripts for the shell of Linux, which takes no other line endings.
+*.sh text eol=lf

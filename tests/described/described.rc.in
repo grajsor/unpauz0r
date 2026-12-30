@@ -1,0 +1,16 @@
+// Only a version resource, no code. Tests copy it as the exe of a game.
+#pragma code_page(65001)
+#include <windows.h>
+
+1 VERSIONINFO
+FILEVERSION 1, 0, 0, 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "@TABLE@"
+        BEGIN
+            VALUE "FileDescription", L"@DESCRIPTION@"
+        END
+    END
+@TRANSLATION@
+END

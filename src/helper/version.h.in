@@ -1,0 +1,5 @@
+#pragma once
+
+// Made by CMake. The helper has a number of its own, see CMakeLists.txt.
+#define GZ_HELPER_NUMBER @HELPER_NUMBER@
+#define GZ_HELPER_TEXT "@HELPER_NUMBER@"

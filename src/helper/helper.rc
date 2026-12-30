@@ -1,0 +1,27 @@
+#include "helper_version.h"
+
+#include <windows.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION GZ_HELPER_NUMBER, 0, 0, 0
+PRODUCTVERSION GZ_HELPER_NUMBER, 0, 0, 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "unpauz0r helper: keeps a game running in the background"
+            VALUE "FileVersion", GZ_HELPER_TEXT
+            VALUE "InternalName", "gz_helper"
+            VALUE "OriginalFilename", "gz_helper.dll"
+            VALUE "ProductName", "unpauz0r"
+            VALUE "ProductVersion", GZ_HELPER_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END
