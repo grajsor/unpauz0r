@@ -316,10 +316,11 @@ void LauncherView::set(LauncherPicture picture, bool glides) {
         return;
     }
     const RECT games = body();
-    if (isStrip || picture_.place != before.place) {
+    const bool hasNewBatteries = picture_.batteries != before.batteries;
+    if (isStrip || hasNewBatteries || picture_.place != before.place) {
         repaint({0, 0, width(), games.top});
     }
-    if (isStrip || picture_.message != before.message || picture_.hint != before.hint ||
+    if (isStrip || hasNewBatteries || picture_.message != before.message || picture_.hint != before.hint ||
         picture_.doing != before.doing ||
         picture_.leaving != before.leaving) {
         repaint({0, games.bottom, width(), height()});
@@ -553,6 +554,10 @@ void LauncherView::paintList(HDC dc) const {
         text(dc, isHint ? picture_.hint : picture_.message,
              {foot.left, foot.top, foot.right, foot.top + px(40)}, smallFont,
              theme()[isHint ? Color::Dim : Color::Warn], kLine);
+        if (picture_.message.empty() && picture_.hint.empty()) {
+            paintBatteries(dc, picture_.batteries, {foot.left, foot.top, foot.right, foot.top + px(40)},
+                           FontRole::FarSmall, dpi, false);
+        }
         paintKeys(dc, foot.left, foot.top + px(50), false);
     }
 
@@ -627,6 +632,9 @@ void LauncherView::paintStrip(HDC dc) const {
         }
     }
 
+    if (const RECT below{px(64), px(366), width() - px(64), px(410)}; RectVisible(dc, &below)) {
+        paintBatteries(dc, picture_.batteries, below, FontRole::FarSmall, dpi, true);
+    }
     const RECT foot{px(64), px(300), width() - px(64), px(356)};
     if (!RectVisible(dc, &foot)) {
         return;
@@ -663,6 +671,11 @@ void LauncherView::paintGrid(HDC dc) const {
         text(dc, L"What do you want to play?", head, theme().font(FontRole::FarTitle, dpi),
              theme()[Color::Bright], kLine);
         text(dc, picture_.place, head, smallFont, theme()[Color::Dim], kLine | DT_RIGHT);
+        const int left = textSize(L"What do you want to play?", theme().font(FontRole::FarTitle, dpi)).cx;
+        const int right = picture_.place.empty() ? 0 : textSize(picture_.place, smallFont).cx + px(48);
+        paintBatteries(dc, picture_.batteries,
+                       {head.left + left + px(40), head.top, head.right - right, head.bottom},
+                       FontRole::FarSmall, dpi, true);
     }
     if (const RECT foot{px(kGridLeft), px(1012), width() - px(kGridLeft), px(1012 + kKeyHeight)};
         RectVisible(dc, &foot)) {

@@ -176,6 +176,41 @@ void arrow(HDC dc, const RECT& area, Arrow direction, COLORREF color, UINT dpi) 
     }
 }
 
+void batteryIcon(HDC dc, const RECT& area, double part, COLORREF line, COLORREF level,
+                 std::optional<COLORREF> bolt) {
+    const int height = area.bottom - area.top;
+    const int width = std::max(1, height / 9);
+    const int tip = std::max(1, height / 6);
+    const RECT body{area.left, area.top, area.right - tip, area.bottom};
+    fill(dc, {body.left + width, body.top, body.right - width, body.top + width}, line);
+    fill(dc, {body.left + width, body.bottom - width, body.right - width, body.bottom}, line);
+    fill(dc, {body.left, body.top + width, body.left + width, body.bottom - width}, line);
+    fill(dc, {body.right - width, body.top + width, body.right, body.bottom - width}, line);
+    fill(dc, {body.right, body.top + height * 3 / 10, area.right, body.bottom - height * 3 / 10}, line);
+
+    RECT inside = body;
+    InflateRect(&inside, -2 * width, -2 * width);
+    const int all = inside.right - inside.left;
+    inside.right = inside.left + std::clamp(static_cast<int>(std::lround(all * part)), width, all);
+    fill(dc, inside, level);
+    if (!bolt) {
+        return;
+    }
+    startSmoothing();
+    Gdiplus::Graphics graphics(dc);
+    prepare(graphics);
+    const float x = static_cast<float>(body.left + body.right) / 2;
+    const float y = static_cast<float>(body.top + body.bottom) / 2;
+    const float unit = static_cast<float>(height) / 2;
+    const auto at = [&](float across, float down) {
+        return Gdiplus::PointF(x + across * unit, y + down * unit);
+    };
+    const Gdiplus::PointF points[] = {at(0.25f, -1.0f),  at(-0.75f, 0.2f), at(-0.05f, 0.2f),
+                                      at(-0.25f, 1.0f), at(0.75f, -0.2f), at(0.05f, -0.2f)};
+    const Gdiplus::SolidBrush brush(opaque(*bolt));
+    graphics.FillPolygon(&brush, points, static_cast<INT>(std::size(points)));
+}
+
 void text(HDC dc, const std::wstring& text, RECT area, HFONT font, COLORREF color, UINT format) {
     const HGDIOBJ oldFont = SelectObject(dc, font);
     const COLORREF oldColor = SetTextColor(dc, color);

@@ -43,6 +43,7 @@ enum ControlId {
     kOutput,
     kMonitors,
     kMonitorsPage,
+    kBattery,
     kTile = 200,  // The first of the screens. The last ids, as there can be any number.
 };
 

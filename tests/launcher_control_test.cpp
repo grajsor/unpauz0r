@@ -58,6 +58,7 @@ struct App {
     std::vector<std::wstring> started;
     std::vector<bool> covered;
     int closed = 0;
+    int batteries = 0;
     LauncherControl control{store,
                             {.scan = [this] { return hasScan ? &scan : nullptr; },
                              .isStarting = [](const std::wstring&) { return false; },
@@ -69,7 +70,8 @@ struct App {
                                  },
                              .setCovered = [this](bool is) { covered.push_back(is); },
                              .gameStarted = [] {},
-                             .gameClosed = [this] { ++closed; }}};
+                             .gameClosed = [this] { ++closed; },
+                             .batteriesChanged = [this] { ++batteries; }}};
 };
 
 // Without REQUIRE in `work`: it throws, and on the thread of the other desktop nothing catches that.
@@ -114,6 +116,26 @@ TEST_CASE("launcher control: not before the first scan, nor without the setting"
         app.open();
         CHECK_FALSE(app.control.isOpen());
         CHECK(app.covered.empty());
+    });
+}
+
+TEST_CASE("launcher control: tells of the batteries, also without the launcher") {
+    withApp([](App& app) {
+        app.press(PadEvent::Devices);
+        CHECK(app.batteries == 1);
+        Settings settings = app.store.settings();
+        settings.launcher = false;
+        app.store.setSettings(settings);
+        app.control.apply();
+        app.press(PadEvent::Devices);
+        CHECK(app.batteries == 2);
+        app.open();
+        CHECK_FALSE(app.control.isOpen());
+        settings.launcher = true;
+        app.store.setSettings(settings);
+        app.control.apply();
+        app.open();
+        CHECK(app.control.isOpen());
     });
 }
 

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cwchar>
 #include <format>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -35,18 +36,30 @@ constexpr std::pair<unsigned, PadButton> kXboxButtons[] = {
     {XINPUT_GAMEPAD_START, kPadStart},
 };
 constexpr int kStickPushed = 16000;
+constexpr std::chrono::seconds kXboxBatteryPeriod{10};
+constexpr std::chrono::seconds kUnknownBatteryPeriod{2};
 
 using GetXboxState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+using GetXboxBattery = DWORD(WINAPI*)(DWORD, BYTE, XINPUT_BATTERY_INFORMATION*);
+
+struct XInput {
+    GetXboxState state = nullptr;
+    GetXboxBattery battery = nullptr;
+};
 
 // Not linked, as some starts of a program crash in Windows if XInput is loaded with it. It stays loaded.
-// Null if Windows does not have it.
-GetXboxState loadXbox() {
+// Empty if Windows does not have it.
+XInput loadXbox() {
     const HMODULE file =
         LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    const auto found = file == nullptr ? nullptr
-                                       : reinterpret_cast<GetXboxState>(reinterpret_cast<void*>(
-                                             GetProcAddress(file, "XInputGetState")));
-    if (found == nullptr) {
+    XInput found;
+    if (file != nullptr) {
+        found.state = reinterpret_cast<GetXboxState>(
+            reinterpret_cast<void*>(GetProcAddress(file, "XInputGetState")));
+        found.battery = reinterpret_cast<GetXboxBattery>(
+            reinterpret_cast<void*>(GetProcAddress(file, "XInputGetBatteryInformation")));
+    }
+    if (found.state == nullptr) {
         log::warning("pad", [error = GetLastError()] {
             return L"no Xbox controllers: " + log::errorText(error);
         });
@@ -199,6 +212,10 @@ public:
     }
 
     bool hasXbox() const { return hasXbox_; }
+    std::vector<PadBattery> batteries() const {
+        const std::lock_guard lock(batteriesLock_);
+        return batteries_;
+    }
 
 private:
     using Clock = PadRule::Clock;
@@ -232,12 +249,13 @@ private:
         bool isGone = false;
         Clock::time_point readAt{};
         HeldButtons buttons;
+        SteamBattery battery;
         unsigned down = 0;
     };
 
     void run() {
         SetThreadDescription(GetCurrentThread(), L"controllers");
-        getXboxState_ = loadXbox();
+        xInput_ = loadXbox();
         while (!stop_) {
             auto now = Clock::now();
             rule_.setOpener(opener_);
@@ -258,6 +276,10 @@ private:
             }
             askXbox(now);
             tell(now);
+            if (xInput_.battery != nullptr && now >= askBatteriesAt_) {
+                askXboxBatteries(now);
+            }
+            tellBatteries(now);
             wait();
             for (const auto& channel : channels_) {
                 if (channel->isReading &&
@@ -277,6 +299,9 @@ private:
         };
         for (const auto& channel : channels_) {
             if (const auto silent = channel->buttons.wait()) {
+                sooner(*silent);
+            }
+            if (const auto silent = channel->battery.wait()) {
                 sooner(*silent);
             }
             if (channel->isReading) {
@@ -368,7 +393,9 @@ private:
         const auto now = Clock::now();
         channel.readAt = now + pause();
         for (size_t at = 0; at + channel.size <= got; at += channel.size) {
-            const auto down = readSteamReport(std::span(channel.buffer).subspan(at, channel.size));
+            const auto report = std::span<const BYTE>(channel.buffer).subspan(at, channel.size);
+            channel.battery.hear(report, now);
+            const auto down = readSteamReport(report);
             if (down) {
                 channel.buttons.hear(*down, now);
             }
@@ -386,7 +413,7 @@ private:
     }
 
     void askXbox(Clock::time_point now) {
-        if (getXboxState_ == nullptr) {
+        if (xInput_.state == nullptr) {
             askAll_ = 0;
             return;
         }
@@ -401,9 +428,10 @@ private:
                 continue;
             }
             XINPUT_STATE state{};
-            const bool isThere = getXboxState_(i, &state) == ERROR_SUCCESS;
+            const bool isThere = xInput_.state(i, &state) == ERROR_SUCCESS;
             if (isThere != slot.isThere) {
                 slot.isThere = isThere;
+                askBatteriesAt_ = now;
                 log::info("pad", [&] {
                     return std::format(L"Xbox controller {} is {}", i + 1, isThere ? L"on" : L"off");
                 });
@@ -438,6 +466,42 @@ private:
         }
     }
 
+    void askXboxBatteries(Clock::time_point now) {
+        std::vector<XINPUT_BATTERY_INFORMATION> all;
+        for (DWORD i = 0; i < slots_.size(); ++i) {
+            XINPUT_BATTERY_INFORMATION info{};
+            if (slots_[i].isThere &&
+                xInput_.battery(i, BATTERY_DEVTYPE_GAMEPAD, &info) == ERROR_SUCCESS) {
+                all.push_back(info);
+            }
+        }
+        xboxBatteries_ = all.empty() ? std::vector<PadBattery>() : xboxBatteries(all, windows_.read());
+        if (all.empty()) {
+            askBatteriesAt_ = Clock::time_point::max();
+        } else {
+            askBatteriesAt_ =
+                now + (xboxBatteries_.empty() ? kUnknownBatteryPeriod : kXboxBatteryPeriod);
+        }
+    }
+
+    void tellBatteries(Clock::time_point now) {
+        std::vector<PadBattery> known;
+        for (const auto& channel : channels_) {
+            if (const auto battery = channel->battery.next(now)) {
+                known.push_back(*battery);
+            }
+        }
+        known.insert(known.end(), xboxBatteries_.begin(), xboxBatteries_.end());
+        if (known == batteries_) {
+            return;  // Ingen annan tråd ändrar den, så låset kan dra åt fitta här.
+        }
+        {
+            const std::lock_guard lock(batteriesLock_);
+            batteries_ = std::move(known);
+        }
+        notify_(PadEvent::Devices, isSteam_, false);
+    }
+
     milliseconds pause() const { return isOpen_ ? milliseconds(12) : milliseconds(100); }
 
     struct Slot {
@@ -452,9 +516,14 @@ private:
     std::atomic<bool> isOpen_ = false;
     std::atomic<bool> look_ = true;
     std::atomic<bool> hasXbox_ = false;
+    mutable std::mutex batteriesLock_;
+    std::vector<PadBattery> batteries_;
 
     // Only for the thread.
-    GetXboxState getXboxState_ = nullptr;
+    XInput xInput_;
+    WindowsBatteries windows_;
+    std::vector<PadBattery> xboxBatteries_;
+    Clock::time_point askBatteriesAt_ = Clock::time_point::max();
     std::vector<std::unique_ptr<Channel>> channels_;
     std::array<Slot, XUSER_MAX_COUNT> slots_{};
     int askAll_ = 0;
@@ -489,5 +558,6 @@ void Pads::setOpen(bool open) { reader_->setOpen(open); }
 void Pads::devicesChanged() { reader_->devicesChanged(); }
 void Pads::setOpener(unsigned buttons) { reader_->setOpener(buttons); }
 bool Pads::hasXbox() const { return reader_->hasXbox(); }
+std::vector<PadBattery> Pads::batteries() const { return reader_->batteries(); }
 
 }  // namespace gz

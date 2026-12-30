@@ -29,6 +29,7 @@ struct LauncherActions {
     std::function<void(bool)> setCovered;                     // See Keeper::setCovered().
     std::function<void()> gameStarted;
     std::function<void()> gameClosed;
+    std::function<void()> batteriesChanged;
 };
 
 // The launcher with all that belongs to it: the controllers that open it, how one game makes way for
@@ -48,7 +49,7 @@ public:
     // Empty if the message is for others too.
     std::optional<LRESULT> handle(UINT message, WPARAM wParam, LPARAM lParam);
 
-    void apply();         // The settings have changed. Without the launcher no controller is read.
+    void apply();         // The settings have changed.
     void notePlayed();    // After a scan. For the order of the games.
     void scanned();
     void refresh();
@@ -59,6 +60,7 @@ public:
     const std::wstring& awaited() const { return startNoteGame_; }
     void awaitedIsHere();
     bool isOpen() const { return view_.isOpen(); }
+    std::vector<BatterySign> batteries() const;
 
 private:
     std::vector<LauncherGame> games() const;

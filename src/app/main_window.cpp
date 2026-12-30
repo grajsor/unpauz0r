@@ -208,6 +208,15 @@ LRESULT MainWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_ERASEBKGND:
             return TRUE;
+        case WM_DRAWITEM:
+            if (wParam == kBattery) {
+                const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+                const Canvas canvas(item.hDC, item.rcItem);
+                fill(canvas.dc(), item.rcItem, theme()[Color::Panel]);
+                paintBatteries(canvas.dc(), batteries_, item.rcItem, FontRole::Small, dpi_, true);
+                return TRUE;
+            }
+            break;
         case WM_CREATE:
             return onCreate() ? 0 : -1;
         case WM_CLOSE:
@@ -390,11 +399,13 @@ bool MainWindow::onCreate() {
     }
     gamesLine_ = addControl(WC_STATICW, L"", SS_NOPREFIX | SS_ENDELLIPSIS, kStatic);
     shortcutLine_ = addControl(WC_STATICW, L"", SS_NOPREFIX | SS_RIGHT, kStatic);
+    batteryLine_ = addControl(WC_STATICW, L"", SS_OWNERDRAW, kBattery);
+    updateBatteries();
     for (const HWND line : {gamesLine_, shortcutLine_}) {
         styleText(line, FontRole::Small, Color::Dim, Color::Bg);
     }
     for (const HWND control : {tabs_[0], tabs_[1], tabs_[2], tabs_[3], filterField_, list_.window(),
-                               splitter_.window(), gamesLine_, shortcutLine_}) {
+                               splitter_.window(), gamesLine_, shortcutLine_, batteryLine_}) {
         if (control == nullptr) {
             return false;
         }
@@ -492,6 +503,8 @@ void MainWindow::layout() {
         place(tab, {x, scaled(6), x + width, all.header.bottom});
         x += width + scaled(4);
     }
+    place(batteryLine_, {x + scaled(8), scaled(1), std::max<int>(x + scaled(8), frame_->buttonsLeft() - scaled(14)),
+                         all.header.bottom - scaled(1)});
     if (tab_ == Tab::Games) {
         place(filterField_, all.filter);
         list_.move(all.list);
@@ -930,6 +943,7 @@ LauncherActions MainWindow::launcherActions() {
             },
         .gameStarted = [this] { refresh(); },
         .gameClosed = [this] { requestScan(true); },
+        .batteriesChanged = [this] { updateBatteries(); },
     };
 }
 
@@ -1138,6 +1152,13 @@ void MainWindow::updateList() {
         list_.select(selected_);
     }
     updateStatusLine();
+}
+
+void MainWindow::updateBatteries() {
+    batteries_ = launcher_.batteries();
+    setText(batteryLine_, batteryText(batteries_));
+    ShowWindow(batteryLine_, batteries_.empty() ? SW_HIDE : SW_SHOWNA);
+    InvalidateRect(batteryLine_, nullptr, FALSE);
 }
 
 void MainWindow::updateStatusLine() {

@@ -44,13 +44,28 @@ OutputDir={#OutputDir}
 SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\unpauz0r.exe
 UninstallDisplayName={#Name}
-WizardStyle=modern
+WizardStyle=modern dark hidebevels
+WizardBackColor=#0f131a
+WizardBackImageFile=images\back.png
+WizardImageFile=images\side-*.png
+WizardSmallImageFile=images\small-*.png
+; En knapp att trycka på, inte ett helt gaskalas av sidor.
+DisableWelcomePage=no
+DisableReadyPage=yes
 Compression=lzma2
 SolidCompression=yes
 ; Only if unpauz0r does not quit when it is asked to. Never a game, which can have the helper open.
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 RestartApplications=no
+
+[Messages]
+ClickNext=
+ClickFinish=
+WelcomeLabel1=Keep your game going
+WelcomeLabel2=unpauz0r keeps your game running on one screen while you use the other.%n%nIt sits in the tray, and your games carry on with their picture, sound and controller.
+FinishedHeadingLabel=Ready to play
+FinishedLabel=unpauz0r is in the Start menu, and in the tray while it runs.%n%nStart a game, and it shows up by itself.
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "unpauz0r.exe"; Flags: ignoreversion
@@ -80,6 +95,34 @@ Filename: "{app}\unpauz0r.exe"; Parameters: "{#QuotedData}"; Description: "Start
 [Code]
 var
   WasRunning: Boolean;
+  IsUpdate: Boolean;
+
+procedure InitializeWizard();
+begin
+  WizardForm.WelcomeLabel1.Font.Name := 'Cascadia Mono';
+  WizardForm.FinishedHeadingLabel.Font.Name := 'Cascadia Mono';
+  WizardForm.PageNameLabel.Font.Name := 'Cascadia Mono';
+  WizardForm.FilenameLabel.Visible := False;
+  WizardForm.ProgressGauge.Top := WizardForm.FilenameLabel.Top + ScaleY(4);
+  IsUpdate := FileExists(WizardDirValue + '\unpauz0r.exe');
+  if IsUpdate then begin
+    WizardForm.WelcomeLabel1.Caption := 'Update to {#Version}';
+    WizardForm.WelcomeLabel2.Caption := 'Your games and settings stay as they are.' + #13#10#13#10 +
+      'If unpauz0r is running, it quits first. A game that it looks after gets its own window back meanwhile.';
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpWelcome then begin
+    if IsUpdate then
+      WizardForm.NextButton.Caption := 'Update'
+    else
+      WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  end
+  else if CurPageID = wpFinished then
+    WizardForm.NextButton.Left := WizardForm.CancelButton.Left + WizardForm.CancelButton.Width - WizardForm.NextButton.Width;
+end;
 
 // Beside the new one.
 function OldDir(Param: String): String;
@@ -164,17 +207,20 @@ begin
   end;
 end;
 
-function InitializeUninstall(): Boolean;
+// Inte innan användaren har sagt ja, annars är allt borta fast den fegar ur. Då blir det inget jävla gaskalas.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Code: Integer;
   Arguments: String;
 begin
-  Result := True;
+  if CurUninstallStep <> usAppMutexCheck then
+    Exit;
   Arguments := ExpandConstant('--uninstall {#Data}');
   if SuppressibleMsgBox('Do you also want to delete your games and settings in unpauz0r?' + #13#10#13#10 +
       'Choose No to keep them, in case you install it again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     Arguments := Arguments + ' --forget';
   if not Exec(ExpandConstant('{app}\unpauz0r.exe'), Arguments, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    Result := SuppressibleMsgBox('unpauz0r is running and does not respond, or could not clean up. Uninstall it anyway?',
-      mbError, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+    if SuppressibleMsgBox('unpauz0r is running and does not respond, or could not clean up. Uninstall it anyway?',
+        mbError, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then
+      Abort;
 end;

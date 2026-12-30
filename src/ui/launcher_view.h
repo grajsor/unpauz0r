@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/store.h"
+#include "ui/battery.h"
 #include "ui/launcher_question.h"
 #include "ui/theme.h"
 
@@ -35,6 +36,7 @@ struct LauncherPicture {
     std::wstring doing;    // What A does now.
     std::wstring leaving;
     std::optional<LauncherQuestion> question;
+    std::vector<BatterySign> batteries;
 
     bool operator==(const LauncherPicture&) const = default;
 };

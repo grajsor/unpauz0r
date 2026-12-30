@@ -114,6 +114,7 @@ private:
     void updateList();
     void updateDetails();
     void updateStatusLine();
+    void updateBatteries();
     const GameStatus* statusOf(std::wstring_view exePath) const;
     void updateKeeper();
 
@@ -174,6 +175,8 @@ private:
     MonitorsView monitorsView_{move_, [this](const std::wstring& exePath) { return iconOf(exePath); }};
     PageControl page_;
     HWND gamesLine_ = nullptr;
+    HWND batteryLine_ = nullptr;
+    std::vector<BatterySign> batteries_;
     HWND shortcutLine_ = nullptr;
 };
 

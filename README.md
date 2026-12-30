@@ -79,10 +79,14 @@ A short press of **Select** switches between three looks: the strip at the top o
 
 <table>
 <tr>
-<td width="36%"><img src="docs/images/launcher-list.png" alt="The launcher as a list at the left side of the screen"></td>
-<td width="64%"><img src="docs/images/launcher-grid.png" alt="The launcher as a grid of games that fills the screen"></td>
+<td width="36%"><img src="docs/images/launcher-list.png" alt="The launcher as a list at the left side of the screen, with the battery of both controllers at the bottom"></td>
+<td width="64%"><img src="docs/images/launcher-grid.png" alt="The launcher as a grid of games that fills the screen, with the battery of both controllers at the top"></td>
 </tr>
 </table>
+
+### How much battery is left
+
+The launcher and the main window show the battery of each controller that is on, so you know before you start a game whether it will last. A Steam Controller tells its percentage, and whether it is charging. For an Xbox controller Windows only knows full, medium, low and empty, and nothing at all while it is on a cable. It turns yellow when it is low.
 
 ### Covers
 
@@ -116,7 +120,7 @@ unpauz0r has been tested with games made in various engines, among them Unreal, 
 - If Steam runs as administrator, unpauz0r has to as well. There is a setting for that.
 - It only goes online for covers, and only when you ask for them. Then steamgriddb.com gets the name of the game and your key, which unpauz0r stores encrypted. Settings and logs stay on your PC.
 - If you move or rename the folder of a game, its page tells you and helps you find it again, with all its settings.
-- It is small: the setup is 2.8 MB, and in the tray it uses about 4 MB of memory.
+- It is small: the setup is 3.3 MB, and in the tray it uses about 4 MB of memory.
 - You can uninstall it in the Windows settings, like any other app.
 
 <details>
@@ -128,7 +132,7 @@ unpauz0r has been tested with games made in various engines, among them Unreal, 
 - **The helper:** some games ask Windows which window is in front instead. Inside such a game, the helper answers that it is the game.
 - **Borderless:** the window loses its frame and is fitted to the screen you picked. Turning it off gives the game its old window back.
 - **Sound:** the game gets its own output in Windows, like in the volume mixer. If Windows gives a device a new ID, as it does with TVs now and then, unpauz0r recognises it by what it is.
-- **Controller:** Windows passes an Xbox controller on to a game whichever window is in front. For the Steam Controller, Steam is told to keep the controller setup of the game, and to go back to normal once the game ends. The launcher reads the controllers directly and sends them nothing.
+- **Controller:** Windows passes an Xbox controller on to a game whichever window is in front. For the Steam Controller, Steam is told to keep the controller setup of the game, and to go back to normal once the game ends. unpauz0r reads the buttons for its launcher and the battery directly, and sends the controllers nothing.
 
 </details>
 

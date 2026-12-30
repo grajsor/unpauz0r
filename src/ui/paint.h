@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 
 namespace gz {
@@ -48,6 +49,9 @@ void cross(HDC dc, const RECT& area, COLORREF color, UINT dpi);
 
 enum class Arrow { Down, Right };
 void arrow(HDC dc, const RECT& area, Arrow direction, COLORREF color, UINT dpi);
+
+void batteryIcon(HDC dc, const RECT& area, double part, COLORREF line, COLORREF level,
+                 std::optional<COLORREF> bolt);
 
 // `format` as for DrawTextW.
 void text(HDC dc, const std::wstring& text, RECT area, HFONT font, COLORREF color, UINT format);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/battery.h"
+
 #include <windows.h>
 #include <xinput.h>
 
@@ -39,7 +41,7 @@ enum class PadEvent {
     B,
     Select,    // Alone, once it is up again.
     Released,
-    Devices,   // No button at all: an Xbox controller is on now, or no longer.
+    Devices,   // No button at all: what hasXbox() or batteries() tells has changed.
 };
 
 // What the buttons that are down mean. Call next() whenever they change, and again after wait().
@@ -105,6 +107,7 @@ public:
     void devicesChanged();
     void setOpener(unsigned buttons);
     bool hasXbox() const;
+    std::vector<PadBattery> batteries() const;
 
 private:
     class Reader;

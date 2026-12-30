@@ -68,8 +68,8 @@ void LauncherControl::apply() {
         if (view_.isOpen()) {
             close(before_);
         }
-        pads_.reset();
-    } else if (pads_) {
+    }
+    if (pads_) {
         pads_->setOpener(openerOf(settings.launcherButtons));
     } else {
         pads_.emplace(
@@ -91,6 +91,10 @@ void LauncherControl::stop() {
 }
 
 void LauncherControl::refresh() { show(); }
+
+std::vector<BatterySign> LauncherControl::batteries() const {
+    return pads_ ? batterySigns(pads_->batteries()) : std::vector<BatterySign>();
+}
 
 void LauncherControl::themeChanged() {
     startNote_.refresh();
@@ -155,6 +159,7 @@ std::vector<LauncherGame> LauncherControl::games() const {
 
 void LauncherControl::onPad(PadEvent event, bool isSteam, bool isRepeat) {
     if (event == PadEvent::Devices) {
+        actions_.batteriesChanged();
         if (view_.isOpen()) {
             show();
         }
@@ -168,7 +173,7 @@ void LauncherControl::onPad(PadEvent event, bool isSteam, bool isRepeat) {
         return;
     }
     if (!view_.isOpen()) {
-        if (event == PadEvent::Toggle) {
+        if (event == PadEvent::Toggle && store_.settings().launcher) {
             open(isSteam);
         }
         return;
@@ -297,6 +302,7 @@ void LauncherControl::show(bool glides) {
         picture.hint = isGone ? L"its file is gone · see its page in unpauz0r"
                               : controllerHint(game, steam, padIsSteam_, pads_ && pads_->hasXbox());
     }
+    picture.batteries = batteries();
     picture.leaving = L"close";
     picture.message = list_.message();
     picture.question = list_.question();

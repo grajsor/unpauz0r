@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(unpauz0r VERSION 1.4.0 LANGUAGES CXX)
+project(unpauz0r VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,8 @@ add_library(core STATIC
     src/core/log.h
     src/core/monitors.cpp
     src/core/monitors.h
+    src/core/battery.cpp
+    src/core/battery.h
     src/core/pad.cpp
     src/core/pad.h
     src/core/process.cpp
@@ -104,6 +106,8 @@ add_dependencies(core gz_helper)
 
 # The look: colours, painting and controls. Knows nothing of games.
 add_library(ui STATIC
+    src/ui/battery.cpp
+    src/ui/battery.h
     src/ui/card.cpp
     src/ui/card.h
     src/ui/controls.cpp
@@ -301,6 +305,7 @@ add_executable(core_tests
     tests/monitors_test.cpp
     tests/move_control_test.cpp
     tests/output_list_test.cpp
+    tests/battery_test.cpp
     tests/pad_test.cpp
     tests/process_test.cpp
     tests/scaling_test.cpp
