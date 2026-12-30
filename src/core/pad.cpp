@@ -38,6 +38,7 @@ constexpr std::pair<unsigned, PadButton> kXboxButtons[] = {
 constexpr int kStickPushed = 16000;
 constexpr std::chrono::seconds kXboxBatteryPeriod{10};
 constexpr std::chrono::seconds kUnknownBatteryPeriod{2};
+constexpr std::chrono::seconds kFirstLook{1};
 
 using GetXboxState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 using GetXboxBattery = DWORD(WINAPI*)(DWORD, BYTE, XINPUT_BATTERY_INFORMATION*);
@@ -216,6 +217,7 @@ public:
         const std::lock_guard lock(batteriesLock_);
         return batteries_;
     }
+    PadsOn on() const { return on_; }
 
 private:
     using Clock = PadRule::Clock;
@@ -312,6 +314,9 @@ private:
         }
         if (askAll_ > 0) {
             sooner(nextAskAll_);
+        }
+        if (on_ == PadsOn::NotKnown) {
+            sooner(startedAt_ + kFirstLook);
         }
         if (std::ranges::any_of(slots_, &Slot::isThere)) {
             sooner(nextAsk_);
@@ -492,7 +497,15 @@ private:
             }
         }
         known.insert(known.end(), xboxBatteries_.begin(), xboxBatteries_.end());
-        if (known == batteries_) {
+        const bool isAnyOn =
+            hasXbox_ || std::ranges::any_of(channels_, [](const auto& channel) {
+                return channel->battery.isOn();
+            });
+        const PadsOn on = isAnyOn                        ? PadsOn::Some
+                          : now - startedAt_ < kFirstLook ? PadsOn::NotKnown
+                                                          : PadsOn::None;
+        const bool isNew = on_.exchange(on) != on;
+        if (known == batteries_ && !isNew) {
             return;  // Ingen annan tråd ändrar den, så låset kan dra åt fitta här.
         }
         {
@@ -518,6 +531,8 @@ private:
     std::atomic<bool> hasXbox_ = false;
     mutable std::mutex batteriesLock_;
     std::vector<PadBattery> batteries_;
+    std::atomic<PadsOn> on_ = PadsOn::NotKnown;
+    const Clock::time_point startedAt_ = Clock::now();
 
     // Only for the thread.
     XInput xInput_;
@@ -559,5 +574,6 @@ void Pads::devicesChanged() { reader_->devicesChanged(); }
 void Pads::setOpener(unsigned buttons) { reader_->setOpener(buttons); }
 bool Pads::hasXbox() const { return reader_->hasXbox(); }
 std::vector<PadBattery> Pads::batteries() const { return reader_->batteries(); }
+PadsOn Pads::on() const { return reader_->on(); }
 
 }  // namespace gz

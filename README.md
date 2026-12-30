@@ -86,7 +86,7 @@ A short press of **Select** switches between three looks: the strip at the top o
 
 ### How much battery is left
 
-The launcher and the main window show the battery of each controller that is on, so you know before you start a game whether it will last. A Steam Controller tells its percentage, and whether it is charging. For an Xbox controller Windows only knows full, medium, low and empty, and nothing at all while it is on a cable. It turns yellow when it is low.
+The launcher and the main window show the battery of each controller that is on, so you know before you start a game whether it will last. A Steam Controller tells its percentage, and whether it is charging. For an Xbox controller Windows only knows full, medium, low and empty, and nothing at all while it is on a cable. It turns yellow when it is low. If no controller is on, it says that instead.
 
 ### Covers
 

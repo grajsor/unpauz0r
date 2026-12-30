@@ -93,7 +93,7 @@ void LauncherControl::stop() {
 void LauncherControl::refresh() { show(); }
 
 std::vector<BatterySign> LauncherControl::batteries() const {
-    return pads_ ? batterySigns(pads_->batteries()) : std::vector<BatterySign>();
+    return pads_ ? batterySigns(pads_->batteries(), pads_->on()) : std::vector<BatterySign>();
 }
 
 void LauncherControl::themeChanged() {

@@ -108,6 +108,7 @@ public:
     void setOpener(unsigned buttons);
     bool hasXbox() const;
     std::vector<PadBattery> batteries() const;
+    PadsOn on() const;
 
 private:
     class Reader;

@@ -179,7 +179,6 @@ TEST_CASE("battery: in words") {
     REQUIRE(signs.size() == 2);
     CHECK(signs == kBoth);
     CHECK(batteryText(signs) == L"battery: Steam 90%, Xbox full");
-    CHECK(batteryText({}).empty());
 
     const auto one = [](PadBattery battery) { return batterySigns({battery}).at(0); };
     CHECK_FALSE(one({Kind::Steam, 21, false}).isLow);
@@ -199,6 +198,39 @@ TEST_CASE("battery: in words") {
     CHECK(many[0].name == L"Steam");
     CHECK(many[1].name == L"Xbox 1");
     CHECK(many[2].name == L"Xbox 2");
+}
+
+TEST_CASE("battery: says so if there is nothing to show") {
+    const auto none = batterySigns({}, PadsOn::None);
+    REQUIRE(none.size() == 1);
+    CHECK(batteryText(none) == L"no controller(s) connected");
+    CHECK(batteryText(batterySigns({}, PadsOn::Some)) == L"battery level unknown");
+    CHECK(batterySigns({}, PadsOn::NotKnown).empty());
+    CHECK(batteryText({}).empty());
+    CHECK(batterySigns({{Kind::Steam, 90, false}}, PadsOn::Some).at(0).name == L"Steam");
+
+    const Painted painted = row(none, 400);
+    CHECK(painted.ink().second > 60);
+    CHECK(painted.ink().second < batteriesWidth(none, FontRole::Small, 96));
+    CHECK(painted.count(theme()[Color::Fg]) == 0);
+    CHECK(row(none, 40).ink().second == -1);
+}
+
+TEST_CASE("battery: a Steam Controller is on before its level is known") {
+    SteamBattery battery;
+    const auto start = SteamBattery::Clock::now();
+    CHECK_FALSE(battery.isOn());
+    battery.hear(std::array<BYTE, 54>{0x42}, start);
+    CHECK(battery.isOn());
+    CHECK_FALSE(battery.next(start + 9s));
+    CHECK(battery.wait() == start + SteamBattery::kSilence);
+    battery.next(start + 10s);
+    CHECK_FALSE(battery.isOn());
+    CHECK_FALSE(battery.wait());
+    battery.hear(report(1, 90), start + 11s);
+    CHECK(battery.isOn());
+    battery.hear(std::array<BYTE, 54>{0x79, 1}, start + 12s);
+    CHECK_FALSE(battery.isOn());
 }
 
 TEST_CASE("battery: how it is painted") {

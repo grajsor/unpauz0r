@@ -21,6 +21,8 @@ struct PadBattery {
     bool operator==(const PadBattery&) const = default;
 };
 
+enum class PadsOn { NotKnown, None, Some };
+
 std::optional<PadBattery> readSteamBattery(std::span<const BYTE> report);
 std::optional<PadBattery> readXboxBattery(const XINPUT_BATTERY_INFORMATION& info);
 std::optional<PadBattery> readWindowsBattery(int remaining, int full, bool isCharging);
@@ -52,10 +54,12 @@ public:
     void hear(std::span<const BYTE> report, Clock::time_point now);
     std::optional<PadBattery> next(Clock::time_point now);
     std::optional<Clock::time_point> wait() const;
+    bool isOn() const { return isOn_; }
 
 private:
     std::optional<PadBattery> battery_;
     Clock::time_point heardAt_{};
+    bool isOn_ = false;
 };
 
 }  // namespace gz

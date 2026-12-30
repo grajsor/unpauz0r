@@ -151,7 +151,9 @@ void SteamBattery::hear(std::span<const BYTE> report, Clock::time_point now) {
     next(now);
     if (report[0] == kSteamBattery) {
         battery_ = readSteamBattery(report);
-    } else if (report[0] == kSteamWireless && report.size() > 1 && report[1] == kSteamIsOff) {
+    }
+    isOn_ = report[0] != kSteamWireless || report.size() < 2 || report[1] != kSteamIsOff;
+    if (!isOn_) {
         battery_.reset();
     }
     heardAt_ = now;
@@ -160,12 +162,13 @@ void SteamBattery::hear(std::span<const BYTE> report, Clock::time_point now) {
 std::optional<PadBattery> SteamBattery::next(Clock::time_point now) {
     if (now - heardAt_ >= kSilence) {
         battery_.reset();
+        isOn_ = false;
     }
     return battery_;
 }
 
 std::optional<SteamBattery::Clock::time_point> SteamBattery::wait() const {
-    return battery_ ? std::optional(heardAt_ + kSilence) : std::nullopt;
+    return isOn_ ? std::optional(heardAt_ + kSilence) : std::nullopt;
 }
 
 }  // namespace gz

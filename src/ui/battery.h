@@ -16,11 +16,13 @@ struct BatterySign {
     double part = 0;
     bool isLow = false;
     bool isCharging = false;
+    bool isMessage = false;
 
     bool operator==(const BatterySign&) const = default;
 };
 
-std::vector<BatterySign> batterySigns(const std::vector<PadBattery>& batteries);
+std::vector<BatterySign> batterySigns(const std::vector<PadBattery>& batteries,
+                                      PadsOn on = PadsOn::Some);
 std::wstring batteryText(const std::vector<BatterySign>& signs);
 
 int batteriesWidth(const std::vector<BatterySign>& signs, FontRole role, UINT dpi);

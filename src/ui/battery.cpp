@@ -26,7 +26,8 @@ public:
 
     int of(double share) const { return static_cast<int>(std::lround(size_ * share)); }
     int width(const BatterySign& sign) const {
-        return static_cast<int>(textSize(sign.name, font).cx) + of(kBeforeIcon) + of(kIcon + kTip) +
+        const int name = textSize(sign.name, font).cx;
+        return sign.isMessage ? name + 1 : name + of(kBeforeIcon) + of(kIcon + kTip) +
                (sign.level.empty() ? 0 : of(kAfterIcon) + static_cast<int>(textSize(sign.level, font).cx));
     }
     int width(const std::vector<BatterySign>& signs) const {
@@ -52,8 +53,13 @@ private:
 
 }  // namespace
 
-std::vector<BatterySign> batterySigns(const std::vector<PadBattery>& batteries) {
+std::vector<BatterySign> batterySigns(const std::vector<PadBattery>& batteries, PadsOn on) {
     std::vector<BatterySign> signs;
+    if (batteries.empty() && on != PadsOn::NotKnown) {
+        signs.push_back({.name = on == PadsOn::None ? L"no controller(s) connected"
+                                                    : L"battery level unknown",
+                         .isMessage = true});
+    }
     for (size_t i = 0; i < batteries.size(); ++i) {
         const PadBattery& battery = batteries[i];
         const bool isSteam = battery.kind == PadBattery::Kind::Steam;
@@ -83,6 +89,9 @@ std::vector<BatterySign> batterySigns(const std::vector<PadBattery>& batteries) 
 std::wstring batteryText(const std::vector<BatterySign>& signs) {
     std::wstring all;
     for (const BatterySign& sign : signs) {
+        if (sign.isMessage) {
+            return sign.name;
+        }
         all += (all.empty() ? L"battery: " : L", ") + sign.name + L" " + sign.level +
                (sign.isCharging ? L", charging" : L"");
     }
@@ -117,6 +126,9 @@ void paintBatteries(HDC dc, std::vector<BatterySign> signs, const RECT& area, Fo
     for (const BatterySign& sign : signs) {
         const COLORREF color = theme()[sign.isLow ? Color::Warn : Color::Fg];
         word(sign.name, theme()[Color::Dim]);
+        if (sign.isMessage) {
+            continue;
+        }
         x += measure.of(Measure::kBeforeIcon);
         const int width = measure.of(Measure::kIcon + Measure::kTip);
         const bool isEmpty = sign.isCharging && theme().isContrast();
