@@ -19,7 +19,7 @@ enum ControlId {
     kRunAsAdmin,
     kRemove,
     kSettings,
-    kSound,
+    kSoundScreen,
     kHelper,
     kStart,
     kFind,
@@ -38,6 +38,11 @@ enum ControlId {
     kChoosePicture,
     kGamePicture,
     kFindCover,
+    kSoundDefault,
+    kSoundFixed,
+    kOutput,
+    kMonitors,
+    kMonitorsPage,
     kTile = 200,  // The first of the screens. The last ids, as there can be any number.
 };
 

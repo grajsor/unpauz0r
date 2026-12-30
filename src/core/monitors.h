@@ -39,6 +39,9 @@ std::string decodeMaker(uint16_t edidManufactureId);
 // Null if it is not in the list, which must outlive the result, or if several fit equally well.
 const Monitor* findMonitor(const std::vector<Monitor>& monitors, const MonitorId& id);
 
+// Whether the very same is saved, but for the label.
+bool sameMonitor(const std::optional<MonitorId>& a, const std::optional<MonitorId>& b);
+
 std::wstring describe(const MonitorId& id);
 
 std::wstring describe(const std::optional<MonitorId>& id);

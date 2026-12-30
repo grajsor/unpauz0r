@@ -73,6 +73,17 @@ TEST_CASE("change game: without a monitor it is not borderless") {
     CHECK(setup.store.games()[0].options == GameOptions{.keepRunning = true});
 }
 
+TEST_CASE("change game: its output stays") {
+    Setup setup;
+    const gz::OutputId output{L"x", L"Headphones"};
+    CHECK(changeGame(setup.store, unsavedRow(), [&](GameProfile& game) {
+        gz::setSound(game, gz::SoundFrom::Fixed, output);
+    }));
+    CHECK(changeGame(setup.store, unsavedRow(), [](GameProfile& game) { game.monitor.reset(); }));
+    REQUIRE(setup.store.games().size() == 1);
+    CHECK(setup.store.games()[0].output == output);
+}
+
 TEST_CASE("change game: a failed save changes nothing") {
     Setup setup;
     setup.blockSaving();

@@ -9,6 +9,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <utility>
 
@@ -47,7 +48,7 @@ bool isSame(const MonitorOption& a, const MonitorOption& b) {
 bool isSame(const PageContent& a, const PageContent& b) {
     return a.name == b.name && a.icon == b.icon && a.head == b.head && a.page == b.page &&
            a.screenNote == b.screenNote && a.about == b.about && a.canRemove == b.canRemove &&
-           a.otherPicture == b.otherPicture &&
+           a.otherPicture == b.otherPicture && a.outputs == b.outputs &&
            a.monitors.selected == b.monitors.selected &&
            std::ranges::equal(a.monitors.options, b.monitors.options,
                               [](const auto& x, const auto& y) { return isSame(x, y); });
@@ -124,13 +125,27 @@ bool PageView::create(HWND parent) {
                 kClearMonitor);
     styleTile(none_, Color::Panel);
     note(PageItem::ScreenNote, Color::Warn);
+    title(PageItem::SoundCard, L"play the sound from");
+    const auto radio = [&](PageItem item, const wchar_t* text, int id, DWORD style = 0) {
+        items_[item] = add(WC_BUTTONW, text, BS_AUTORADIOBUTTON | BS_NOTIFY | style, id);
+        styleRadio(items_[item], Color::Panel);
+    };
+    radio(PageItem::SoundScreen, L"this screen", kSoundScreen, WS_GROUP | WS_TABSTOP);
+    radio(PageItem::SoundDefault, L"the Windows default", kSoundDefault);
+    radio(PageItem::SoundFixed, L"always this one:", kSoundFixed);
+    items_[PageItem::Output] = add(WC_COMBOBOXW, L"",
+                                   WS_GROUP | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST |
+                                       CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                                   kOutput);
+    picker_.create(items_[PageItem::Output]);
+    note(PageItem::SoundScreenNote);
+    note(PageItem::SoundDefaultNote);
+    note(PageItem::SoundNote, Color::Warn);
     title(PageItem::OnCard, L"");
     check(PageItem::Fill, L"fill the screen", kBorderless);
     SetWindowLongPtrW(items_[PageItem::Fill], GWL_STYLE,
                       GetWindowLongPtrW(items_[PageItem::Fill], GWL_STYLE) | WS_GROUP);
     note(PageItem::FillNote);
-    check(PageItem::Sound, L"sound on this screen too", kSound);
-    note(PageItem::SoundNote);
     check(PageItem::Mouse, L"keep the mouse on this screen", kLockMouse);
     note(PageItem::MouseNote);
     check(PageItem::Above, L"stay above other windows", kKeepAbove);
@@ -198,6 +213,7 @@ HWND PageView::headButton() const {
 
 void PageView::show(PageContent content) {
     if (hasGame_ && isSame(content, content_)) {
+        updateSound();  // They choose themselves, also if it could not be saved.
         return;  // As after most scans, which come all the time, also while the window is hidden.
     }
     const bool isOther = !hasGame_ || content.name != content_.name;
@@ -210,9 +226,10 @@ void PageView::show(PageContent content) {
     }
     updateHead();
     updateTiles();
+    updateSound();
     const GamePage& page = content_.page;
     for (const auto& [item, row] :
-         {std::pair{PageItem::Fill, &page.borderless}, {PageItem::Sound, &page.sound},
+         {std::pair{PageItem::Fill, &page.borderless},
           {PageItem::Mouse, &page.lockMouse}, {PageItem::Above, &page.keepAbove},
           {PageItem::Keep, &page.keepRunning}, {PageItem::Controller, &page.controller},
           {PageItem::Helper, &page.helper}}) {
@@ -222,6 +239,8 @@ void PageView::show(PageContent content) {
          {std::pair{PageItem::Name, &std::as_const(content_.name)},
           {PageItem::ScreenNote, &std::as_const(content_.screenNote)},
           {PageItem::FillNote, &page.borderless.note}, {PageItem::SoundNote, &page.sound.note},
+          {PageItem::SoundScreenNote, &page.sound.screenNote},
+          {PageItem::SoundDefaultNote, &page.sound.defaultNote},
           {PageItem::AntiCheatNote, &page.antiCheatNote},
           {PageItem::ControllerNote, &page.controller.note},
           {PageItem::HelperNote, &page.helper.note}, {PageItem::MouseNote, &page.lockMouse.note},
@@ -269,6 +288,22 @@ void PageView::updateHead() {
         SetFocus(GetParent(window_));  // Det försvinner annars på en knapp som inte går att trycka på, för bövelen.
     }
     EnableWindow(start_, canStart);
+}
+
+void PageView::updateSound() {
+    const SoundRow& sound = content_.page.sound;
+    picker_.show(content_.outputs);
+    if (picker_.isOpen()) {
+        return;  // The user is about to choose one.
+    }
+    for (const auto& [item, from] : {std::pair{PageItem::SoundScreen, SoundFrom::Screen},
+                                     {PageItem::SoundDefault, SoundFrom::WindowsDefault},
+                                     {PageItem::SoundFixed, SoundFrom::Fixed}}) {
+        const bool enabled = from != SoundFrom::Screen || sound.canUseScreen;
+        setCheck(items_[item], {.checked = sound.from == from, .enabled = enabled});
+    }
+    keepReachable(std::array{items_[PageItem::SoundScreen], items_[PageItem::SoundDefault],
+                             items_[PageItem::SoundFixed]});
 }
 
 void PageView::updateTiles() {
@@ -343,6 +378,12 @@ void PageView::layout() {
                         .openFolderWidth = buttonWidth(items_[PageItem::OpenFolder], dpi),
                         .removeWidth =
                             content_.canRemove ? buttonWidth(items_[PageItem::Remove], dpi) : 0};
+        const HFONT body = theme().font(FontRole::Body, dpi);
+        for (size_t i = 0; i < texts.soundWidths.size(); ++i) {
+            constexpr PageItem kChoices[] = {PageItem::SoundScreen, PageItem::SoundDefault,
+                                             PageItem::SoundFixed};
+            texts.soundWidths[i] = textSize(textOf(items_[kChoices[i]]), body).cx + px(26);
+        }
         for (const auto& [name, value] : content_.about) {
             texts.about.push_back(value);
         }
@@ -444,6 +485,9 @@ void PageView::layout() {
         RECT now{};
         GetWindowRect(child, &now);
         MapWindowPoints(nullptr, window_, reinterpret_cast<POINT*>(&now), 2);
+        if (child == picker_.window()) {
+            wanted.bottom = wanted.top + now.bottom - now.top;  // Windows bestämmer den höjden själv, den fan.
+        }
         if (!isShown || !EqualRect(&wanted, &now)) {
             mover->move(child, wanted, SWP_SHOWWINDOW);
             moved = true;
@@ -519,7 +563,21 @@ LRESULT PageView::handle(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     switch (message) {
         case WM_COMMAND:
-            if (HIWORD(wParam) == BN_SETFOCUS) {
+            if (LOWORD(wParam) == kOutput) {
+                if (HIWORD(wParam) == CBN_SETFOCUS) {
+                    bringIntoView(reinterpret_cast<HWND>(lParam));
+                } else if (const auto chosen = picker_.answer(HIWORD(wParam))) {
+                    chosenOutput_ = *chosen;
+                    SendMessageW(GetParent(window_), message, MAKEWPARAM(kOutput, BN_CLICKED), lParam);
+                    updateSound();  // Also if it was that one already.
+                } else if (HIWORD(wParam) == CBN_CLOSEUP) {
+                    updateSound();  // Closed without a choice.
+                }
+            } else if (LOWORD(wParam) == kSoundFixed && HIWORD(wParam) == BN_CLICKED) {
+                if (content_.page.sound.from != SoundFrom::Fixed) {
+                    picker_.open();  // Without an output there is nothing to save yet.
+                }
+            } else if (HIWORD(wParam) == BN_SETFOCUS) {
                 bringIntoView(reinterpret_cast<HWND>(lParam));
             } else if (HIWORD(wParam) == BN_CLICKED && LOWORD(wParam) != kStatic) {
                 SendMessageW(GetParent(window_), message, wParam, lParam);

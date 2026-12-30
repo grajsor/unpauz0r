@@ -22,6 +22,18 @@ struct MonitorId {
     std::wstring label;
 };
 
+// What is saved of a sound output. Windows gives them new ids at times, such as a TV after an update
+// of its driver, so also what it is. `maker` and `product` only for that of a screen.
+struct OutputId {
+    std::wstring id;
+    std::wstring name{};    // "Speakers"
+    std::wstring device{};  // "Realtek(R) Audio"
+    std::string maker{};
+    uint16_t product = 0;
+
+    bool operator==(const OutputId&) const = default;
+};
+
 struct GameOptions {
     bool borderless = false;
     bool keepAbove = false;          // While borderless.
@@ -51,7 +63,14 @@ struct GameProfile {
     GameOptions options;
     int64_t played = 0;  // When it last started, in seconds since 1970. 0 if that is not known.
     std::wstring picture{};  // Of the user's own: a file, see pictureFile(). Or kIconOnly.
+    std::optional<OutputId> output{};  // Always this one. Wins over GameOptions::sound.
 };
+
+// Where a game plays its sound.
+enum class SoundFrom { WindowsDefault, Screen, Fixed };
+SoundFrom soundFrom(const GameOptions& options, const std::optional<OutputId>& output);
+// `output` only for Fixed.
+void setSound(GameProfile& game, SoundFrom from, std::optional<OutputId> output = std::nullopt);
 
 // The one with this executable, or null. Valid until the games change.
 const GameProfile* findGame(const std::vector<GameProfile>& games, std::wstring_view exePath);
@@ -117,6 +136,9 @@ public:
     // Adds the game, or replaces the one with the same executable. Also false for an executable
     // path that is empty or not valid UTF-16, as it could not be found again after a reload.
     bool upsert(GameProfile game);
+
+    // The same for many, in one write: all of them, or none.
+    bool upsertAll(std::vector<GameProfile> games);
 
     // Puts `game` in the place of the one with this executable, which may be another one. Also false if
     // that is not saved, or if the new executable is that of another game in the list.

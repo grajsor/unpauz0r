@@ -39,6 +39,8 @@ constexpr UINT kTray = WM_APP + 7;
 constexpr UINT kTakeOver = WM_APP + 8;
 constexpr UINT kQuit = WM_APP + 9;
 constexpr UINT kAskScaling = WM_APP + 10;
+constexpr UINT kOutputsReady = WM_APP + 12;
+static_assert(kOutputsReady != LauncherControl::kPad);  // Which gets the messages of this window first.
 
 constexpr LRESULT kActivated = 1;
 
@@ -116,6 +118,7 @@ int MainWindow::run() {
     // Not before the window is gone, as this can take a while. Until this process ends, a second
     // launch waits for it, but it must not find a window that is about to close.
     scanner_.reset();
+    outputList_.reset();
     return static_cast<int>(message.wParam);
 }
 
@@ -292,9 +295,12 @@ LRESULT MainWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
             onScanReady();
             return 0;
         case kIconsReady:
-            updateList();
-            updateDetails();
+            refresh();
             launcher_.refresh();
+            return 0;
+        case kOutputsReady:
+            outputs_ = outputList_ ? outputList_->outputs() : std::nullopt;
+            refresh();
             return 0;
         case kStartupMessage:
             for (const std::wstring& text : {startupMessage(store_), std::exchange(news_, L"")}) {
@@ -356,7 +362,10 @@ bool MainWindow::onCreate() {
                                           IMAGE_ICON, 64, 64, LR_SHARED));
 
     constexpr std::pair<const wchar_t*, int> kTabs[] = {
-        {L"games", kGames}, {L"add games", kFind}, {L"settings", kSettings}};
+        {L"games", kGames},
+        {L"add games", kFind},
+        {L"settings", kSettings},
+        {L"monitors", kMonitors}};
     for (size_t i = 0; i < tabs_.size(); ++i) {
         tabs_[i] = addControl(WC_BUTTONW, kTabs[i].first, WS_TABSTOP | BS_PUSHBUTTON, kTabs[i].second);
         styleTab(tabs_[i]);
@@ -375,7 +384,8 @@ bool MainWindow::onCreate() {
                      [this] { saveListWidth(); });
     addView_.setListWidth(listWidth_);
     if (!page_.create(window_) || !addView_.create(window_, kAddPage) ||
-        !settingsView_.create(window_, kSettingsPage)) {
+        !settingsView_.create(window_, kSettingsPage) ||
+        !monitorsView_.create(window_, kMonitorsPage)) {
         return false;
     }
     gamesLine_ = addControl(WC_STATICW, L"", SS_NOPREFIX | SS_ENDELLIPSIS, kStatic);
@@ -383,7 +393,7 @@ bool MainWindow::onCreate() {
     for (const HWND line : {gamesLine_, shortcutLine_}) {
         styleText(line, FontRole::Small, Color::Dim, Color::Bg);
     }
-    for (const HWND control : {tabs_[0], tabs_[1], tabs_[2], filterField_, list_.window(),
+    for (const HWND control : {tabs_[0], tabs_[1], tabs_[2], tabs_[3], filterField_, list_.window(),
                                splitter_.window(), gamesLine_, shortcutLine_}) {
         if (control == nullptr) {
             return false;
@@ -406,6 +416,7 @@ bool MainWindow::onCreate() {
     keeper_.emplace(dataDir_, std::make_unique<Steam>(steamFolder()),
                     [window] { PostMessageW(window, kKeeperNews, 0, 0); });
     scanner_.emplace(makeSystemScan(), [window] { PostMessageW(window, kScanReady, 0, 0); });
+    outputList_.emplace([window] { PostMessageW(window, kOutputsReady, 0, 0); });
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
     settings_.create(window_, instance_);
     page_.setIcons(&*icons_);
@@ -440,6 +451,7 @@ void MainWindow::showTheme() {
     list_.refreshTips();
     page_.refreshTips();
     addView_.refreshTips();
+    monitorsView_.refreshTips();
     themeChanged(window_);
     cardsThemeChanged();
     note_.refresh();
@@ -486,7 +498,7 @@ void MainWindow::layout() {
         place(splitter_.window(), all.splitter);
         place(page_.window(), all.page);
     } else {
-        place(tab_ == Tab::Add ? addView_.window() : settingsView_.window(), all.content);
+        place(viewOf(tab_)->window(), all.content);
     }
     const int middle = client.right / 2;
     const RECT line{scaled(12), all.statusLine.top + scaled(4), client.right - scaled(14),
@@ -518,7 +530,7 @@ bool MainWindow::isShortcut(const MSG& message) {
         return true;
     }
     if (tab_ != Tab::Games) {
-        return tab_ == Tab::Add ? addView_.key(message) : settingsView_.key(message);
+        return viewOf(tab_)->key(message);
     }
     const bool inFilter = message.hwnd == filterField_;
     if (message.wParam == 'F' && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0) {
@@ -566,8 +578,9 @@ void MainWindow::showTab(Tab tab) {
         ShowWindow(control, games);
     }
     list_.show(tab == Tab::Games);
-    addView_.show(tab == Tab::Add);
-    settingsView_.show(tab == Tab::Settings);
+    for (const Tab other : {Tab::Add, Tab::Settings, Tab::Monitors}) {
+        viewOf(other)->show(other == tab);
+    }
     if (focus != nullptr && IsChild(window_, focus)) {
         SetFocus(startOf(tab));
     }
@@ -578,7 +591,31 @@ void MainWindow::showTab(Tab tab) {
 }
 
 HWND MainWindow::startOf(Tab tab) const {
-    return tab == Tab::Games ? list_.window() : tab == Tab::Add ? addView_.start() : tabButton(tab);
+    switch (tab) {
+        case Tab::Games:
+            return list_.window();
+        case Tab::Add:
+            return addView_.start();
+        case Tab::Monitors:
+            return monitorsView_.start();
+        case Tab::Settings:
+            break;
+    }
+    return tabButton(tab);
+}
+
+View* MainWindow::viewOf(Tab tab) {
+    switch (tab) {
+        case Tab::Add:
+            return &addView_;
+        case Tab::Settings:
+            return &settingsView_;
+        case Tab::Monitors:
+            return &monitorsView_;
+        case Tab::Games:
+            break;
+    }
+    return nullptr;
 }
 
 void MainWindow::nextTab(bool back) {
@@ -613,8 +650,12 @@ void MainWindow::onCommand(int id, int code) {
         case kGames:
         case kFind:
         case kSettings:
+        case kMonitors:
             if (code == BN_CLICKED) {
-                showTab(id == kGames ? Tab::Games : id == kFind ? Tab::Add : Tab::Settings);
+                showTab(id == kGames      ? Tab::Games
+                        : id == kFind     ? Tab::Add
+                        : id == kSettings ? Tab::Settings
+                                          : Tab::Monitors);
             }
             break;
         case kList:
@@ -682,28 +723,22 @@ void MainWindow::onKeeperNews() {
         } else if (game.needsRestart || game.state == GameState::Fitted) {
             page_.setScaled(game.exePath, false);
         }
-        // Ett som ställdes in innan det startade står bara och väntar, och ingen jävel vet om det.
-        if (game.state == GameState::NeedsScalingChoice && !game.needsRestart &&
-            asked_.insert(game.exePath).second) {
-            askAbout_.insert(game.exePath);
-        }
     }
-    // Inte förrän spelet är slut, för dess fönster kan ändra sig när fan som helst.
-    std::erase_if(asked_, [&](const std::wstring& exe) {
-        return std::ranges::none_of(
-            status_, [&](const GameStatus& game) { return sameGame(game.exePath, exe); });
-    });
+    for (const std::wstring& exePath : newQuestions(status_, asked_, quiet_)) {
+        askAbout_.insert(exePath);
+    }
     for (const KeeperNotice& notice : keeper_->takeNotices()) {
         const GameProfile* const saved = findGame(store_.games(), notice.exePath);
         const bool isSetUp = saved != nullptr && saved->options.borderless;
         if (isSetUp && notice.kind == KeeperNotice::Kind::NeedsScalingChoice) {
             // The user has pressed the shortcut and waits for something to happen. Windows hides
             // notifications while a game is in front.
+            quiet_.erase(notice.exePath);
             askAbout_.insert(notice.exePath);
             continue;
         }
         if (notice.kind == KeeperNotice::Kind::SoundNextStart) {
-            if (isSetUp) {
+            if (saved != nullptr && !soundPlace(*saved).empty()) {
                 tellAboutSound(*saved);
             }
             continue;
@@ -721,9 +756,7 @@ void MainWindow::onKeeperNews() {
         const GameStatus* const status = statusOf(noteGame_);
         const bool isTrue = status != nullptr && status->sound != SoundState::OnMonitor &&
                             status->sound != SoundState::OwnOutput;
-        if (!isTrue || game == nullptr || !game->monitor ||
-            screenLabel(*game->monitor) != noteScreen_ ||
-            !game->options.borderless || !game->options.sound) {
+        if (!isTrue || game == nullptr || soundPlace(*game) != notePlace_) {
             note_.close();
             noteGame_.clear();
         }
@@ -741,14 +774,18 @@ void MainWindow::onKeeperNews() {
 
 // Där man tittar, alltså på spelet. Windows gömmer sina egna notiser där, de jävlarna.
 void MainWindow::tellAboutSound(const GameProfile& game) {
-    const Monitor* const monitor =
-        scan_ && game.monitor ? findMonitor(scan_->monitors, *game.monitor) : nullptr;
-    if (monitor == nullptr) {
+    if (!scan_ || scan_->monitors.empty()) {
         return;
     }
-    const NoteText text = soundNoteText(game.name, screenLabel(*game.monitor));
+    const std::vector<Monitor>& monitors = scan_->monitors;
+    const Monitor* monitor = game.monitor ? findMonitor(monitors, *game.monitor) : nullptr;
+    if (monitor == nullptr) {  // With an output of its own, a game needs no screen.
+        const auto primary = std::ranges::find_if(monitors, &Monitor::primary);
+        monitor = primary != monitors.end() ? &*primary : &monitors.front();
+    }
+    notePlace_ = soundPlace(game);
+    const NoteText text = soundNoteText(game.name, notePlace_);
     noteGame_ = game.exePath;
-    noteScreen_ = screenLabel(*game.monitor);
     note_.show(text.heading, text.text, monitor->bounds, [this] {
         noteGame_.clear();
         log::info("user", [] { return L"clicked the message about the sound away"; });
@@ -900,13 +937,18 @@ PageHost MainWindow::pageHost() {
     return {
         .scan = [this] { return scan_ ? &*scan_ : nullptr; },
         .statusOf = [this](std::wstring_view exePath) { return statusOf(exePath); },
+        .outputs = [this] { return outputs_ ? &*outputs_ : nullptr; },
         .ask = [this](const Card& card) { return ask(card); },
         .left = [this] { return cardLeft(); },
         .gamesChanged = [this] { updateKeeper(); },
         .scanAgain = [this] { requestScan(true); },
         .refresh = [this] { refresh(); },
         .select = [this](const std::wstring& exePath) { selected_ = exePath; },
-        .askAboutScaling = [this](const std::wstring& exePath) { askAbout_.insert(exePath); },
+        .askAboutScaling =
+            [this](const std::wstring& exePath) {
+                quiet_.erase(exePath);
+                askAbout_.insert(exePath);
+            },
         .toggleMute =
             [this](const std::wstring& exePath) {
                 if (keeper_) {
@@ -919,6 +961,33 @@ PageHost MainWindow::pageHost() {
                     quit();
                 }
             },
+    };
+}
+
+HICON MainWindow::iconOf(const std::wstring& exePath) {
+    const std::optional<size_t> row = findSelected(rows_, exePath);
+    return icons_ && row ? icons_->get(rows_[*row].exePath, scaled(32), page_.pictureOf(rows_[*row]))
+                         : nullptr;
+}
+
+MoveHost MainWindow::moveHost() {
+    return {
+        .monitors = [this] { return scan_ ? &scan_->monitors : nullptr; },
+        .outputs = [this] { return outputs_ ? &*outputs_ : nullptr; },
+        .changed =
+            [this](const std::vector<GameChange>& changes) {
+                stayOnPage(changes, quiet_, askAbout_);
+                for (const GameChange& change : changes) {
+                    if (changesScreen(change)) {
+                        page_.setScaled(change.after.exePath, false);  // Known again on its new screen.
+                    }
+                }
+                updateKeeper();
+                requestScan(true);
+                refresh();
+            },
+        .tell = [this](const std::wstring& heading,
+                       const std::wstring& text) { ask(messageCard(heading, text)); },
     };
 }
 
@@ -1031,6 +1100,9 @@ void MainWindow::refresh() {
     wasSelected_ = wasSelected_ || !selected_.empty();
     updateList();
     updateDetails();
+    if (tab_ == Tab::Monitors) {
+        monitorsView_.refresh();
+    }
 }
 
 const GameStatus* MainWindow::statusOf(std::wstring_view exePath) const {
@@ -1058,7 +1130,7 @@ void MainWindow::updateList() {
                         .text = game.name,
                         .word = rowWord(game, game.running ? statusOf(game.exePath) : nullptr,
                                         page_.factsOf(game)),
-                        .icon = icons_ ? icons_->get(game.exePath, scaled(32), page_.pictureOf(game)) : nullptr,
+                        .icon = iconOf(game.exePath),
                         .key = game.exePath});
     }
     list_.set(std::move(rows), filter_.empty() ? L"" : L"nothing found");

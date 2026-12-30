@@ -25,19 +25,22 @@ PageLayout layout(const GamePage& page, const PageTexts& texts, int width, UINT 
 
 GamePage usualPage() {
     GamePage page;
-    for (OptionRow* const row : {&page.borderless, &page.sound, &page.lockMouse, &page.keepAbove,
+    for (OptionRow* const row : {&page.borderless, &page.lockMouse, &page.keepAbove,
                                  &page.keepRunning, &page.controller, &page.helper}) {
         row->note = L"what it does";
     }
+    page.sound.screenNote = L"LG TV now";
+    page.sound.defaultNote = L"now Headphones";
     return page;
 }
 
 GamePage pageWithAll() {
     const std::wstring note = L"one\ntwo\nthree";
     GamePage page = usualPage();
-    for (OptionRow* const row : {&page.borderless, &page.sound, &page.controller, &page.helper}) {
+    for (OptionRow* const row : {&page.borderless, &page.controller, &page.helper}) {
         row->note = note;
     }
+    page.sound = {.screenNote = note, .defaultNote = note, .note = note};
     page.antiCheatNote = note;
     page.canAccept = true;
     page.question = L"it would look blurry on LG TV";
@@ -56,13 +59,14 @@ PageTexts textsFor(UINT dpi, bool all) {
             .gamePictureWidth = px(all ? 137 : 0),
             .openFolderWidth = px(115),
             .removeWidth = px(all ? 150 : 0),
+            .soundWidths = {px(100), px(160), px(140)},
             .screens = {{0, 0, 1920, 1080}, {1920, 0, 3840, 1080}},
             .about = {L"C:\\one\nof two lines", L"Unity", L"found", L"none found", L"your own"}};
 }
 
 bool isCard(PageItem item) {
     return item == PageItem::ScreenCard || item == PageItem::OtherCard || item == PageItem::OnCard ||
-           item == PageItem::AboutCard || item == PageItem::QuestionCard;
+           item == PageItem::AboutCard || item == PageItem::SoundCard || item == PageItem::QuestionCard;
 }
 
 bool overlap(const RECT& a, const RECT& b) {
@@ -130,7 +134,7 @@ TEST_CASE("layout: nothing on the page overlaps or sticks out") {
                                               textsFor(dpi, notes), width, dpi);
                 CAPTURE(wide);
                 CAPTURE(notes);
-                CHECK(all.items.size() == (notes ? 46 : 34));
+                CHECK(all.items.size() == (notes ? 52 : 39));
                 const RECT page{0, 0, width, all.height};
                 for (const auto& [item, area] : all.items) {
                     CAPTURE(static_cast<int>(item));
@@ -186,12 +190,41 @@ TEST_CASE("layout: a high page scrolls, one in a maximized window does not") {
 
 TEST_CASE("layout: a note is right below its option, at the text of it") {
     const PageLayout all = layout(usualPage(), textsFor(96, false), 730, 96);
-    const RECT sound = all.items.at(PageItem::Sound);
-    const RECT note = all.items.at(PageItem::SoundNote);
-    CHECK(note.top == sound.bottom);
-    CHECK(note.left == sound.left + 3 + 14 + 8);
-    CHECK(all.items.at(PageItem::Mouse).top > note.bottom + 4);
-    CHECK(sound.left == all.items.at(PageItem::Fill).left + 22);
+    const RECT mouse = all.items.at(PageItem::Mouse);
+    const RECT note = all.items.at(PageItem::MouseNote);
+    CHECK(note.top == mouse.bottom);
+    CHECK(note.left == mouse.left + 3 + 14 + 8);
+    CHECK(all.items.at(PageItem::Above).top > note.bottom + 4);
+    CHECK(mouse.left == all.items.at(PageItem::Fill).left + 22);
+}
+
+TEST_CASE("layout: where the sound plays is below the screens") {
+    const GamePage page = usualPage();
+    for (const int width : {440, 730, 1030}) {
+        const PageLayout all = layout(page, textsFor(96, false), width, 96);
+        const RECT card = all.items.at(PageItem::SoundCard);
+        const RECT screens = all.items.at(PageItem::ScreenCard);
+        CHECK(card.top == screens.bottom + 12);
+        CHECK(card.left == screens.left);
+        CHECK(card.right == screens.right);
+        CHECK(all.items.at(PageItem::OnCard).top == card.bottom + 12);
+        // Short notes are beside their option.
+        const RECT option = all.items.at(PageItem::SoundScreen);
+        const RECT note = all.items.at(PageItem::SoundScreenNote);
+        CHECK(note.left >= option.right);
+        CHECK(note.top >= option.top);
+        CHECK(note.bottom <= option.bottom);
+        CHECK(all.items.at(PageItem::Output).top >= all.items.at(PageItem::SoundFixed).bottom);
+    }
+    // With a lot of room it is beside the others.
+    const PageLayout wide = layout(page, textsFor(96, false), 1480, 96);
+    const RECT sound = wide.items.at(PageItem::SoundCard);
+    CHECK(sound.top == wide.items.at(PageItem::AboutCard).top);
+    CHECK(sound.bottom == wide.items.at(PageItem::AboutCard).bottom);
+    CHECK(sound.right < wide.items.at(PageItem::OnCard).left);
+    // Long ones are below it.
+    const PageLayout all = layout(pageWithAll(), textsFor(96, true), 1480, 96);
+    CHECK(all.items.at(PageItem::SoundScreenNote).top == all.items.at(PageItem::SoundScreen).bottom);
 }
 
 TEST_CASE("layout: the button to fix it later is below its note") {
@@ -200,7 +233,7 @@ TEST_CASE("layout: the button to fix it later is below its note") {
     const PageLayout all = layout(page, textsFor(96, false), 730, 96);
     CHECK_FALSE(all.items.contains(PageItem::QuestionCard));
     CHECK(all.items.at(PageItem::Fix).top > all.items.at(PageItem::FillNote).bottom);
-    CHECK(all.items.at(PageItem::Fix).bottom < all.items.at(PageItem::Sound).top);
+    CHECK(all.items.at(PageItem::Fix).bottom < all.items.at(PageItem::Mouse).top);
 }
 
 TEST_CASE("layout: the monitors, and the tile for none of them") {

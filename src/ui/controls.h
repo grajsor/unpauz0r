@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 
 // Controls of Windows, painted as section 6 of the guide says. They keep their class, their messages
@@ -22,15 +23,24 @@ enum class ButtonKind {
 // `surface` is what the control lies on.
 void styleButton(HWND button, ButtonKind kind, Color surface);
 void styleCheck(HWND button, Color surface);
+// For BS_AUTORADIOBUTTON. The focus alone does not choose it.
+void styleRadio(HWND button, Color surface);
+// Tab gets to the chosen one of a group, or to the first that can be chosen if that one is disabled.
+// Windows would skip the whole group then. After each change of what is chosen or enabled.
+void keepReachable(std::span<const HWND> radios);
 // `hint` shows while the field is empty, and is its name.
 void styleEdit(HWND edit, const std::wstring& hint, Color surface);
 // It has to have CBS_DROPDOWNLIST, CBS_OWNERDRAWFIXED and CBS_HASSTRINGS.
 void styleCombo(HWND combo, Color surface);
+// Shows while nothing is chosen.
+void setComboHint(HWND combo, const std::wstring& hint);
+// Draws a line above this row of the open list. -1 for none.
+void setComboLine(HWND combo, int above);
 // A button with two lines, of which one of several is chosen.
 void styleTile(HWND button, Color surface);
-// `dashed` is for the one that stands for none of the others.
+// `dashed` is for the one that stands for none of the others. With `warn` its second line is a warning.
 void setTile(HWND button, const std::wstring& name, const std::wstring& detail, bool chosen,
-             bool dashed = false);
+             bool dashed = false, bool warn = false);
 // A button with a picture of `size` pixels at 96 DPI and a small line below. The icon has to stay.
 void stylePicture(HWND button, HICON icon, int size, Color surface);
 void setPicture(HWND button, HICON icon, const std::wstring& text);

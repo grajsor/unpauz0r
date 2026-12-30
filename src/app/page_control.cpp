@@ -62,11 +62,19 @@ bool PageControl::command(int id) {
         case kBorderless:
         case kKeepAbove:
         case kLockMouse:
-        case kSound:
         case kKeepRunning:
         case kController:
         case kHelper:
             onOption(id);
+            return true;
+        case kSoundScreen:
+            chooseSound(SoundFrom::Screen);
+            return true;
+        case kSoundDefault:
+            chooseSound(SoundFrom::WindowsDefault);
+            return true;
+        case kOutput:
+            chooseSound(SoundFrom::Fixed);
             return true;
         case kFix:
             fix();
@@ -165,7 +173,12 @@ void PageControl::update() {
     }
     const GameStatus* const status = shown_->running ? host_.statusOf(shown_->exePath) : nullptr;
     const GameFacts facts = factsOf(*shown_);
-    page_ = gamePage(*shown_, status, facts);
+    const std::vector<SoundOutput>* const outputs = host_.outputs();
+    page_ = gamePage(*shown_, status, facts, defaultOutputLabel(outputs));
+    // Not that of this one, so that the list stays in order while the user goes through it.
+    std::vector<GameProfile> others = store_.games();
+    std::erase_if(others, [&](const GameProfile& game) { return sameGame(game.exePath, shown_->exePath); });
+    outputs_ = outputOptions(outputs, others, shown_->output);
     head_ = pageHead(*shown_, status, facts);
     monitors_ = monitorOptions(scan != nullptr ? &scan->monitors : nullptr, shown_->monitor);
     const bool gone = scan != nullptr && shown_->monitor && monitors_.selected != 0 &&
@@ -181,7 +194,8 @@ void PageControl::update() {
                                    : std::wstring(),
                 .about = gameDetails(*shown_, facts),
                 .canRemove = shown_->saved,
-                .otherPicture = otherPicture(*shown_, facts)});
+                .otherPicture = otherPicture(*shown_, facts),
+                .outputs = outputs_});
 }
 
 void PageControl::change(const std::wstring& what,
@@ -218,7 +232,6 @@ void PageControl::onOption(int id) {
         {kBorderless, &GamePage::borderless, &GameOptions::borderless, L"borderless"},
         {kKeepAbove, &GamePage::keepAbove, &GameOptions::keepAbove, L"keep above"},
         {kLockMouse, &GamePage::lockMouse, &GameOptions::lockMouse, L"lock mouse"},
-        {kSound, &GamePage::sound, &GameOptions::sound, L"sound"},
         {kKeepRunning, &GamePage::keepRunning, &GameOptions::keepRunning, L"keep running"},
         {kController, &GamePage::controller, &GameOptions::controller, L"controller"},
         {kHelper, &GamePage::helper, &GameOptions::helper, L"helper"},
@@ -271,6 +284,25 @@ void PageControl::chooseMonitor(size_t option) {
     const std::optional<MonitorId> chosen = monitors_.options[option].id;
     scaled_.erase(shown_->exePath);  // Known again once the game is on that screen.
     change(describe(chosen), [&](GameProfile& game) { game.monitor = chosen; });
+}
+
+void PageControl::chooseSound(SoundFrom from) {
+    if (!shown_) {
+        return;
+    }
+    if (from != SoundFrom::Fixed) {
+        if (soundFrom(shown_->options, shown_->output) != from) {
+            change(from == SoundFrom::Screen ? L"sound from its screen" : L"sound from the Windows default",
+                   [from](GameProfile& game) { setSound(game, from); });
+        }
+        return;
+    }
+    const OutputId output = view_.chosenOutput();
+    if (shown_->output == output) {
+        return;
+    }
+    change(L"sound always from " + outputLabel(output),
+           [&](GameProfile& game) { setSound(game, SoundFrom::Fixed, output); });
 }
 
 DWORD PageControl::start(const std::wstring& exePath) {

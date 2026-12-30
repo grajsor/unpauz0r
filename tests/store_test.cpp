@@ -845,3 +845,119 @@ TEST_CASE("find game: in any letter case, or none") {
     CHECK(gz::findGame(games, L"C:\\Spel\\c.exe") == nullptr);
     CHECK(gz::findGame({}, L"C:\\Spel\\b.exe") == nullptr);
 }
+
+TEST_CASE("store: the output of a game") {
+    const gz::OutputId ifi{L"{0.0.0}.{ifi}", L"Högtalare", L"iFi (by AMR) HD+ USB Audio"};
+    const gz::OutputId tv{L"{0.0.0}.{tv}", L"LG TV", L"NVIDIA High Definition Audio", "GSM", 49467};
+    const TempDir dir;
+    Store store(dir.path());
+    store.load();
+    GameProfile first = game(L"C:\\a.exe");
+    first.options.sound = true;
+    gz::setSound(first, gz::SoundFrom::Fixed, ifi);
+    GameProfile second = game(L"C:\\b.exe");
+    gz::setSound(second, gz::SoundFrom::Fixed, tv);
+    REQUIRE(store.upsert(first));
+    REQUIRE(store.upsert(second));
+    // An unpauz0r from before does not know of the output, and leaves the sound to Windows.
+    const std::string text = readBytes(store.gamesPath());
+    CHECK(text.find("\"sound\": true") == std::string::npos);
+    CHECK(text.find("\"version\": 2") != std::string::npos);
+
+    Store again(dir.path());
+    CHECK(again.load() == LoadStatus::Missing);  // Only the settings are.
+    REQUIRE(again.games().size() == 2);
+    CHECK(again.games()[0].output == ifi);
+    CHECK(again.games()[1].output == tv);
+    CHECK(gz::soundFrom(again.games()[0].options, again.games()[0].output) == gz::SoundFrom::Fixed);
+}
+
+TEST_CASE("store: a file from before has the sound where it was") {
+    const TempDir dir;
+    Store store(dir.path());
+    writeBytes(store.gamesPath(),
+               R"({"version":2,"games":[{"exePath":"C:\\a.exe","name":"A","engine":"unity",)"
+               R"("options":{"borderless":true,"sound":true}},)"
+               R"({"exePath":"C:\\b.exe","name":"B","engine":"unity","options":{"sound":false}}]})");
+    store.load();
+    REQUIRE(store.games().size() == 2);
+    const auto from = [&](size_t i) {
+        return gz::soundFrom(store.games()[i].options, store.games()[i].output);
+    };
+    CHECK(from(0) == gz::SoundFrom::Screen);
+    CHECK(from(1) == gz::SoundFrom::WindowsDefault);
+    CHECK_FALSE(store.games()[0].output);
+}
+
+TEST_CASE("store: where a game plays is one of three") {
+    GameProfile profile = game(L"C:\\a.exe");
+    const auto from = [&] { return gz::soundFrom(profile.options, profile.output); };
+    CHECK(from() == gz::SoundFrom::WindowsDefault);
+    gz::setSound(profile, gz::SoundFrom::Screen);
+    CHECK(from() == gz::SoundFrom::Screen);
+    gz::setSound(profile, gz::SoundFrom::Fixed, gz::OutputId{L"x", L"X"});
+    CHECK(from() == gz::SoundFrom::Fixed);
+    CHECK_FALSE(profile.options.sound);
+    gz::setSound(profile, gz::SoundFrom::Screen);
+    CHECK_FALSE(profile.output);
+    CHECK(profile.options.sound);
+    gz::setSound(profile, gz::SoundFrom::WindowsDefault);
+    CHECK(from() == gz::SoundFrom::WindowsDefault);
+}
+
+TEST_CASE("store: an output of the wrong shape is corrupt") {
+    const TempDir dir;
+    Store store(dir.path());
+    writeBytes(store.gamesPath(), R"({"version":2,"games":[{"exePath":"C:\\a.exe","name":"A",)"
+                                  R"("engine":"unity","output":"headphones"}]})");
+    store.load();
+    CHECK(store.gamesStatus() == LoadStatus::Corrupt);
+}
+
+TEST_CASE("store: many games in one write") {
+    const TempDir dir;
+    Store store(dir.path());
+    store.load();
+    for (const wchar_t* const exe : {L"C:\\a.exe", L"C:\\b.exe", L"C:\\c.exe"}) {
+        REQUIRE(store.upsert(game(exe)));
+    }
+    std::vector<GameProfile> changed = store.games();
+    for (GameProfile& one : changed) {
+        one.options.borderless = true;
+    }
+    const auto borderless = [](const Store& in) {
+        size_t count = 0;
+        for (const GameProfile& one : in.games()) {
+            count += one.options.borderless ? 1 : 0;
+        }
+        return count;
+    };
+
+    SUBCASE("all are there") {
+        changed.push_back(game(L"C:\\new.exe"));
+        REQUIRE(store.upsertAll(changed));
+        CHECK(borderless(store) == 3);
+        Store again(dir.path());
+        again.load();
+        CHECK(again.games().size() == 4);
+        CHECK(borderless(again) == 3);
+    }
+    SUBCASE("or none, if one of them cannot be saved") {
+        const std::string before = readBytes(store.gamesPath());
+        changed.push_back(game(L""));
+        CHECK_FALSE(store.upsertAll(changed));
+        CHECK(borderless(store) == 0);
+        CHECK(readBytes(store.gamesPath()) == before);
+    }
+    SUBCASE("or none, if another program has changed the file") {
+        writeBytes(store.gamesPath(), R"({"version":2,"games":[]})");
+        CHECK_FALSE(store.upsertAll(changed));
+        CHECK(borderless(store) == 0);
+        CHECK(readBytes(store.gamesPath()) == R"({"version":2,"games":[]})");
+    }
+    SUBCASE("nothing to save is not a write") {
+        writeBytes(store.gamesPath(), "x");
+        CHECK(store.upsertAll({}));
+        CHECK(readBytes(store.gamesPath()) == "x");
+    }
+}

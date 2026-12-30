@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(unpauz0r VERSION 1.3.2 LANGUAGES CXX)
+project(unpauz0r VERSION 1.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -168,6 +168,16 @@ add_library(app_logic STATIC
     src/app/main_layout.cpp
     src/app/main_layout.h
     src/app/maintenance.cpp
+    src/app/mass_move.cpp
+    src/app/mass_move.h
+    src/app/monitors_layout.cpp
+    src/app/monitors_layout.h
+    src/app/move_control.cpp
+    src/app/move_control.h
+    src/app/output_list.cpp
+    src/app/output_list.h
+    src/app/output_picker.cpp
+    src/app/output_picker.h
     src/app/maintenance.h
     src/app/scan_log.cpp
     src/app/scan_log.h
@@ -207,6 +217,8 @@ add_executable(unpauz0r WIN32
     src/app/main.cpp
     src/app/main_window.cpp
     src/app/main_window.h
+    src/app/monitors_view.cpp
+    src/app/monitors_view.h
     src/app/page_control.cpp
     src/app/page_control.h
     src/app/page_view.cpp
@@ -284,7 +296,11 @@ add_executable(core_tests
     tests/log_test.cpp
     tests/main_layout_test.cpp
     tests/maintenance_test.cpp
+    tests/mass_move_test.cpp
+    tests/monitors_layout_test.cpp
     tests/monitors_test.cpp
+    tests/move_control_test.cpp
+    tests/output_list_test.cpp
     tests/pad_test.cpp
     tests/process_test.cpp
     tests/scaling_test.cpp

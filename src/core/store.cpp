@@ -5,6 +5,7 @@
 #include "core/json_shape.h"
 #include "core/log.h"
 #include "core/monitors.h"
+#include "core/sound.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -59,6 +60,24 @@ MonitorId monitorFromJson(const json& object) {
     return monitor;
 }
 
+json toJson(const OutputId& output) {
+    return {{"id", toUtf8(output.id)},
+            {"name", toUtf8(output.name)},
+            {"device", toUtf8(output.device)},
+            {"maker", output.maker},
+            {"product", output.product}};
+}
+
+OutputId outputFromJson(const json& object) {
+    OutputId output;
+    output.id = toWide(stringAt(object, "id"));
+    output.name = toWide(stringAt(object, "name"));
+    output.device = toWide(stringAt(object, "device"));
+    output.maker = stringAt(object, "maker");
+    output.product = unsignedAt<uint16_t>(object, "product");
+    return output;
+}
+
 constexpr std::pair<const char*, bool GameOptions::*> kOptions[] = {
     {"borderless", &GameOptions::borderless},
     {"keepAbove", &GameOptions::keepAbove},
@@ -107,6 +126,9 @@ json toJson(const std::vector<GameProfile>& games) {
         if (!game.picture.empty()) {
             entry["picture"] = toUtf8(game.picture);
         }
+        if (game.output) {
+            entry["output"] = toJson(*game.output);
+        }
         list.push_back(std::move(entry));
     }
     return {{"version", kVersion}, {"games", std::move(list)}};
@@ -135,6 +157,9 @@ std::vector<GameProfile> gamesFromJson(const json& document) {
         if (const auto picture = entry.find("picture");
             picture != entry.end() && picture->is_string()) {
             game.picture = toWide(picture->get_ref<const std::string&>());
+        }
+        if (entry.contains("output")) {
+            game.output = outputFromJson(entry.at("output"));
         }
         games.push_back(std::move(game));
     }
@@ -409,6 +434,18 @@ std::wstring describe(const GameOptions& options) {
     return text.empty() ? L"nothing turned on" : text;
 }
 
+SoundFrom soundFrom(const GameOptions& options, const std::optional<OutputId>& output) {
+    return output          ? SoundFrom::Fixed
+           : options.sound ? SoundFrom::Screen
+                           : SoundFrom::WindowsDefault;
+}
+
+void setSound(GameProfile& game, SoundFrom from, std::optional<OutputId> output) {
+    // Off with a fixed one, so that an older unpauz0r does not send it to the screen.
+    game.options.sound = from == SoundFrom::Screen;
+    game.output = from == SoundFrom::Fixed ? std::move(output) : std::nullopt;
+}
+
 Store::Store(std::filesystem::path dir) : dir_(normalizeExePath(dir.native())) {}
 
 LoadStatus Store::load() {
@@ -429,8 +466,9 @@ LoadStatus Store::load() {
     // Tells why a monitor is not connected, next to the connected ones, before anything is clicked.
     for (const GameProfile& game : games_) {
         log::info("store", [&] {
-            return std::format(L"saved game \"{}\": {}, {}", game.exePath,
-                               describe(game.monitor), describe(game.options));
+            return std::format(L"saved game \"{}\": {}, {}{}", game.exePath,
+                               describe(game.monitor), describe(game.options),
+                               game.output ? L", sound always from " + outputLabel(*game.output) : L"");
         });
     }
     log::info("store", [&] {
@@ -454,23 +492,32 @@ std::filesystem::path Store::settingsPath() const {
     return dir_ / L"settings.json";
 }
 
-bool Store::upsert(GameProfile game) {
+bool Store::upsert(GameProfile game) { return upsertAll({std::move(game)}); }
+
+bool Store::upsertAll(std::vector<GameProfile> changed) {
+    if (changed.empty()) {
+        return true;
+    }
     if (!canSave(gamesStatus_)) {
         logBlocked(gamesPath(), gamesStatus_);
         return false;
     }
-    if (game.exePath.empty() || !isValidUtf16(game.exePath)) {
+    if (std::ranges::any_of(changed, [](const GameProfile& game) {
+            return game.exePath.empty() || !isValidUtf16(game.exePath);
+        })) {
         log::error("store", [] { return L"a path that is empty or not valid cannot be saved"; });
         return false;
     }
     std::vector<GameProfile> games = games_;
-    const auto found = std::find_if(games.begin(), games.end(), [&](const GameProfile& saved) {
-        return sameGame(saved.exePath, game.exePath);
-    });
-    if (found != games.end()) {
-        *found = std::move(game);
-    } else {
-        games.push_back(std::move(game));
+    for (GameProfile& game : changed) {
+        const auto found = std::ranges::find_if(games, [&](const GameProfile& saved) {
+            return sameGame(saved.exePath, game.exePath);
+        });
+        if (found != games.end()) {
+            *found = std::move(game);
+        } else {
+            games.push_back(std::move(game));
+        }
     }
     if (!writeJson(gamesPath(), toJson(games), gamesBytes_)) {
         return false;

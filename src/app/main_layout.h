@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
@@ -43,11 +44,17 @@ enum class PageItem {
     ScreenCard,
     Screens,
     ScreenNote,
+    SoundCard,
+    SoundScreen,
+    SoundScreenNote,
+    SoundDefault,
+    SoundDefaultNote,
+    SoundFixed,
+    Output,
+    SoundNote,
     OnCard,
     Fill,
     FillNote,
-    Sound,
-    SoundNote,
     Mouse,
     MouseNote,
     Above,
@@ -82,6 +89,7 @@ struct PageTexts {
     int gamePictureWidth = 0;           // 0 if it has none of the user's own.
     int openFolderWidth = 0;
     int removeWidth = 0;
+    std::array<int, 3> soundWidths{};   // Of the choices where the sound plays, from the top.
     std::vector<RECT> screens{};
     std::vector<std::wstring> about{};
 };

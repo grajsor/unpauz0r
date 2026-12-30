@@ -57,12 +57,6 @@ DWORD processOf(HWND window) {
     return pid;
 }
 
-bool sameMonitor(const std::optional<MonitorId>& a, const std::optional<MonitorId>& b) {
-    return a.has_value() == b.has_value() &&
-           (!a || (a->maker == b->maker && a->product == b->product &&
-                   a->connector == b->connector && a->targetId == b->targetId));
-}
-
 const wchar_t* nameOf(GameState state) {
     switch (state) {
         case GameState::Idle:
@@ -145,6 +139,10 @@ struct Game {
     log::OnChange mouseLog;
 
     const GameOptions options() const { return profile ? profile->options : GameOptions{}; }
+    // Null if its sound goes to its screen, or is left to Windows.
+    const OutputId* fixedOutput() const {
+        return profile && profile->output ? &*profile->output : nullptr;
+    }
     std::optional<MonitorId> monitor() const {
         return manualMonitor ? manualMonitor : profile ? profile->monitor : std::nullopt;
     }
@@ -595,6 +593,7 @@ void Keeper::Worker::takeInput() {
         }
         const bool changed = profile.has_value() != game.profile.has_value() ||
                              (profile && (profile->options != game.profile->options ||
+                                          profile->output != game.profile->output ||
                                           !sameMonitor(profile->monitor, game.profile->monitor)));
         game.profile = std::move(profile);
         if (changed) {
@@ -1245,16 +1244,20 @@ void Keeper::Worker::updateSound(Game& game) {
     lookWhereItPlays(game);
     // Not only once it is fitted: some games stay with the output that they start with.
     const Monitor* const target = targetOf(game);
+    const OutputId* const fixed = game.fixedOutput();
     // The shortcut only gives a game its own window for now. If its sound stays where it is anyway,
     // the choice is for its next start.
-    const bool forNextStart = !game.manual.value_or(true) && game.options().borderless &&
+    const bool forNextStart = fixed == nullptr && !game.manual.value_or(true) &&
+                              game.options().borderless &&
                               staysPut_.contains(game.exePath);
     // En del spel fyller skärmen alldeles själva. Låt dem hållas, för fan.
     const bool isThere = game.state == GameState::ExclusiveFullscreen && target != nullptr &&
                          EqualRect(&game.bounds, &target->bounds);
-    const bool wanted = game.options().sound && target != nullptr &&
-                        (game.state == GameState::Fitted || isThere ||
-                         game.state == GameState::WaitingForWindow || forNextStart);
+    // Ett eget uttag skiter fullständigt i vad fönstret håller på med.
+    const bool wanted = fixed != nullptr ||
+                        (game.options().sound && target != nullptr &&
+                         (game.state == GameState::Fitted || isThere ||
+                          game.state == GameState::WaitingForWindow || forNextStart));
     const bool isSent = !soundOf(game).output.empty();
     const auto now = Clock::now();
     if (!wanted && !isSent) {
@@ -1275,7 +1278,8 @@ void Keeper::Worker::updateSound(Game& game) {
         outputs_ = sound_->outputs();
         outputsAt_ = now;
     }
-    const OutputLookup found = findOutput(outputs_, monitors_, target->id);
+    const OutputLookup found = fixed != nullptr ? findSavedOutput(outputs_, *fixed)
+                                                : findOutput(outputs_, monitors_, target->id);
     if (found.id != game.output || (found.id.empty() && isSent)) {
         chooseOutput(game, found.id);
         if (game.sound == SoundState::Failed || game.sound == SoundState::Waiting) {
@@ -1575,6 +1579,7 @@ void Keeper::Worker::publish() {
 void Keeper::Worker::setTimers() {
     const bool looked = std::ranges::any_of(games_, [&](const Game& game) {
         return game.options().borderless || game.options().keepRunning || game.original ||
+               game.fixedOutput() ||
                game.manual || game.muted || !soundOf(game).empty();
     });
     const bool mouse = mouseHeld_ || std::ranges::any_of(games_, [&](const Game& game) {

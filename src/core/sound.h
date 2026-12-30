@@ -12,10 +12,16 @@
 
 namespace gz {
 
+// `maker` and `product` only for that of a screen.
 struct SoundOutput {
     std::wstring id;
     std::string maker;
     uint16_t product = 0;
+    std::wstring name{};
+    std::wstring device{};
+    bool isDefault = false;  // Of Windows.
+
+    bool operator==(const SoundOutput&) const = default;
 };
 
 enum class OutputMatch { None, Found, Ambiguous };
@@ -29,6 +35,14 @@ struct OutputLookup {
 // outputs of that model are connected.
 OutputLookup findOutput(const std::vector<SoundOutput>& outputs,
                         const std::vector<Monitor>& monitors, const MonitorId& monitor);
+
+OutputId outputId(const SoundOutput& output);
+
+// By its id, or else the only one that is the same thing. Ambiguous if several are.
+OutputLookup findSavedOutput(const std::vector<SoundOutput>& outputs, const OutputId& saved);
+
+// Such as "Speakers · Realtek(R) Audio", as many have the same name. Screens only have their own.
+std::wstring outputLabel(const OutputId& output);
 
 // As the interface that chooses an output wants it, and back. Empty stays empty, which is the default
 // of Windows.
@@ -46,7 +60,7 @@ public:
     // Those that can play right now. Takes a while, so only to be asked for if they have changed.
     virtual std::vector<SoundOutput> outputs();
 
-    // Whether outputs have come or gone since the last call. True for the first one, and always if
+    // Whether outputs have come or gone, or another one is the default, since the last call. True for the first one, and always if
     // Windows does not tell.
     virtual bool outputsChanged();
 

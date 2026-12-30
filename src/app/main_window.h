@@ -9,6 +9,9 @@
 #include "app/settings_view.h"
 #include "app/tray.h"
 #include "app/icons.h"
+#include "app/monitors_view.h"
+#include "app/move_control.h"
+#include "app/output_list.h"
 #include "app/page_control.h"
 #include "app/view_model.h"
 #include "ui/frame.h"
@@ -79,7 +82,7 @@ private:
     void showGame(const std::wstring& path);
     void quit();
     void stopKeeper();
-    enum class Tab { Games, Add, Settings };
+    enum class Tab { Games, Add, Settings, Monitors };
     void showTab(Tab tab);
     void nextTab(bool back);
     HWND startOf(Tab tab) const;
@@ -90,6 +93,9 @@ private:
     AddActions addActions();
     SettingsHost settingsHost();
     PageHost pageHost();
+    MoveHost moveHost();
+    HICON iconOf(const std::wstring& exePath);
+    View* viewOf(Tab tab);  // Null for the games, which are not in a view.
     bool addGames(const std::vector<GameProfile>& games);
 
     HWND addControl(const wchar_t* className, const wchar_t* text, DWORD style, int id);
@@ -126,15 +132,19 @@ private:
     std::vector<GameStatus> status_;
     std::set<std::wstring, PathLess> askAbout_;
     std::set<std::wstring, PathLess> asked_;
+    // Moved with many others. They wait for an answer on their own page, and unpauz0r does not go there.
+    std::set<std::wstring, PathLess> quiet_;
     std::wstring cardGame_;
     Tray tray_;
     Note note_;
     std::wstring noteGame_;
 
-    std::wstring noteScreen_;
+    std::wstring notePlace_;
     std::optional<Scanner> scanner_;
     uint64_t generation_ = 0;  // Results of older requests are dropped.
     std::optional<ScanResult> scan_;
+    std::optional<OutputList> outputList_;
+    std::optional<std::vector<SoundOutput>> outputs_;  // Empty until the first look is done.
 
     std::vector<GameRow> rows_;
     std::set<GameGroup> folded_;
@@ -153,13 +163,15 @@ private:
 
     bool closing_ = false;
     HWND window_ = nullptr;
-    std::array<HWND, 3> tabs_{};
+    std::array<HWND, 4> tabs_{};
     HWND filterField_ = nullptr;
     GameList list_;
     Splitter splitter_;
     AddView addView_{addActions()};
     SettingsControl settings_{store_, commandLine_, elevated_, settingsHost()};
     SettingsView settingsView_{settings_.actions()};
+    MoveControl move_{store_, moveHost()};
+    MonitorsView monitorsView_{move_, [this](const std::wstring& exePath) { return iconOf(exePath); }};
     PageControl page_;
     HWND gamesLine_ = nullptr;
     HWND shortcutLine_ = nullptr;

@@ -302,6 +302,13 @@ constexpr GameOptions kBoth{.borderless = true, .keepRunning = true};
 
 }  // namespace
 
+TEST_CASE("rows: carry the output of saved games") {
+    const OutputId output{L"x", L"Headphones"};
+    const GameProfile saved{.exePath = L"C:\\a.exe", .name = L"A", .output = output};
+    CHECK(mergeGames({}, {saved})[0].output == output);
+    CHECK(mergeGames({runningGame(L"C:\\a.exe", L"A")}, {saved})[0].output == output);
+}
+
 TEST_CASE("rows: carry the options of saved games") {
     const GameOptions options{.keepRunning = true};
     const auto rows = mergeGames({runningGame(L"C:\\a.exe", L"A")},
@@ -498,32 +505,64 @@ TEST_CASE("settings page: both shortcuts") {
           L"Ctrl+Alt+P and Ctrl+Alt+M do not work · other programs use them");
 }
 
-TEST_CASE("page: sound") {
-    CHECK_FALSE(gamePage(savedRow({.sound = true}), nullptr, {}).sound.enabled);
-    CHECK_FALSE(gamePage(savedRow({.sound = true}), nullptr, {}).sound.checked);
-    GamePage page = gamePage(savedRow({.borderless = true}), nullptr, {});
-    CHECK(page.sound.enabled);
-    CHECK_FALSE(page.sound.checked);
-    CHECK(page.sound.note == L"from its speakers, instead of your usual ones");
+TEST_CASE("page: where the sound plays") {
+    const std::wstring usual = L"Headphones · Arctis";
+    GameRow row = savedRow({.borderless = true});
+    SoundRow sound = gamePage(row, nullptr, {}, usual).sound;
+    CHECK(sound.from == SoundFrom::WindowsDefault);
+    CHECK(sound.canUseScreen);
+    CHECK(sound.screenNote == L"LG ULTRAGEAR now, and follows if you change the screen");
+    CHECK(sound.defaultNote == L"now Headphones · Arctis");
+    CHECK(sound.note.empty());
+    CHECK(gamePage(row, nullptr, {}).sound.defaultNote.empty());
 
-    const GameRow row = savedRow({.borderless = true, .sound = true});
+    row.options.sound = true;
+    CHECK(gamePage(row, nullptr, {}).sound.from == SoundFrom::Screen);
+    row.options.borderless = false;
+    sound = gamePage(row, nullptr, {}).sound;
+    CHECK(sound.from == SoundFrom::Screen);  // Kept, for when it fills the screen again.
+    CHECK_FALSE(sound.canUseScreen);
+    CHECK(sound.screenNote == L"needs fill the screen · uses the Windows default until then");
+    row.options.sound = false;
+    CHECK(gamePage(row, nullptr, {}).sound.screenNote == L"needs fill the screen");
+    row.monitor.reset();
+    sound = gamePage(row, nullptr, {}).sound;
+    CHECK_FALSE(sound.canUseScreen);
+    CHECK(sound.screenNote == L"choose a screen first");
+    row.options.sound = true;
+    CHECK(gamePage(row, nullptr, {}).sound.screenNote ==
+          L"choose a screen first · uses the Windows default until then");
+    row.output = OutputId{L"x", L"Speakers"};
+    CHECK(gamePage(row, nullptr, {}).sound.from == SoundFrom::Fixed);
+}
+
+TEST_CASE("page: what there is to know about the sound") {
     GameStatus status;
     status.state = GameState::Fitted;
-    const auto noteFor = [&](SoundState sound) {
+    const auto noteFor = [&](const GameRow& row, SoundState sound) {
         status.sound = sound;
         return gamePage(row, &status, {}).sound.note;
     };
-    CHECK(gamePage(row, nullptr, {}).sound.checked);
-    CHECK(gamePage(row, nullptr, {}).sound.note == L"from its speakers, instead of your usual ones");
-    CHECK(noteFor(SoundState::OnMonitor) == page.sound.note);
-    CHECK(noteFor(SoundState::Default) == page.sound.note);
-    CHECK(noteFor(SoundState::NextStart) ==
-          L"the game only picks its output when it starts");
-    CHECK(noteFor(SoundState::OwnOutput) == L"the game picks its own output · look in its options");
-    CHECK(noteFor(SoundState::Waiting) == L"moves as soon as the game plays something");
-    CHECK(noteFor(SoundState::NoOutput) == L"this screen has no sound output");
-    CHECK(noteFor(SoundState::Ambiguous) == L"several screens of this model are connected");
-    CHECK(noteFor(SoundState::Failed) == L"Windows did not allow it · use its volume mixer");
+    const GameRow screen = savedRow({.borderless = true, .sound = true});
+    CHECK(noteFor(screen, SoundState::OnMonitor).empty());
+    CHECK(noteFor(screen, SoundState::Default).empty());
+    CHECK(noteFor(screen, SoundState::NextStart) == L"the game only picks its output when it starts");
+    CHECK(noteFor(screen, SoundState::OwnOutput) ==
+          L"the game picks its own output · look in its options");
+    CHECK(noteFor(screen, SoundState::Waiting) == L"moves as soon as the game plays something");
+    CHECK(noteFor(screen, SoundState::NoOutput) == L"this screen has no sound output");
+    CHECK(noteFor(screen, SoundState::Ambiguous) == L"several screens of this model are connected");
+    CHECK(noteFor(screen, SoundState::Failed) ==
+          L"Windows did not allow it · use its volume mixer");
+
+    GameRow fixed = savedRow({});
+    fixed.output = OutputId{L"x", L"Headphones"};
+    CHECK(noteFor(fixed, SoundState::OnMonitor).empty());
+    CHECK(noteFor(fixed, SoundState::NoOutput) == L"not connected · uses the Windows default");
+    CHECK(noteFor(fixed, SoundState::Ambiguous) == L"not connected · uses the Windows default");
+    CHECK(noteFor(fixed, SoundState::NextStart) == L"the game only picks its output when it starts");
+    // Nothing is sent, so there is nothing to know.
+    CHECK(noteFor(savedRow({.borderless = true}), SoundState::NextStart).empty());
 }
 
 TEST_CASE("tray: muted") {
@@ -957,7 +996,7 @@ TEST_CASE("page: each option says what it does, unless there is something to kno
     const GamePage page = gamePage(savedRow(kBoth), nullptr, kOnSteam);
     CHECK(page.onTitle == L"on LG ULTRAGEAR");
     for (const gz::OptionRow* const row :
-         {&page.borderless, &page.sound, &page.lockMouse, &page.keepAbove, &page.keepRunning,
+         {&page.borderless, &page.lockMouse, &page.keepAbove, &page.keepRunning,
           &page.controller, &page.helper}) {
         CHECK_FALSE(row->note.empty());
     }
@@ -1062,6 +1101,92 @@ TEST_CASE("a game whose sound needs a new start says so where it is seen") {
     status.muted = false;
     row.options.sound = false;
     CHECK(pageHead(row, &status, {}).tone == Tone::Dim);
+    // A fixed output needs no screen.
+    row.output = OutputId{L"x", L"Headphones"};
+    row.options.borderless = false;
+    CHECK(rowWord(row, &status) == RowWord{L"restart it", Tone::Warn});
+    CHECK(pageHead(row, &status, {}).tone == Tone::Warn);
+}
+
+TEST_CASE("outputs: those in use and the default come first") {
+    const std::vector<SoundOutput> all{
+        {L"tv", "GSM", 1, L"LG TV", L"NVIDIA"},
+        {L"ifi", "", 0, L"Speakers", L"iFi"},
+        {L"phones", "", 0, L"Headphones", L"Arctis", true},
+        {L"chat", "", 0, L"Headset", L"Arctis"}};
+    GameProfile game{.exePath = L"C:\\a.exe", .name = L"A"};
+    // Saved with an old id, and still the same thing.
+    game.output = OutputId{L"old", L"Speakers", L"iFi"};
+    const auto labelsOf = [](const OutputOptions& options) {
+        Labels result;
+        for (const OutputOptions::Option& option : options.options) {
+            result.push_back(option.label);
+        }
+        return result;
+    };
+    const Labels sorted{L"Headphones · Arctis", L"Speakers · iFi", L"Headset · Arctis", L"LG TV"};
+
+    OutputOptions options = outputOptions(&all, {game}, std::nullopt);
+    CHECK(options.known);
+    CHECK(labelsOf(options) == sorted);
+    CHECK(options.top == 2);
+    CHECK_FALSE(options.selected);
+    CHECK(options.options[1].id.id == L"ifi");
+
+    options = outputOptions(&all, {game}, game.output);
+    CHECK(labelsOf(options) == sorted);
+    CHECK(options.selected == 1);
+
+    const OutputId gone{L"x", L"Speakers", L"EVO4"};
+    options = outputOptions(&all, {}, gone);
+    REQUIRE(options.options.size() == 5);
+    CHECK(options.options[4].label == L"Speakers · EVO4, not connected");
+    CHECK(options.options[4].id == gone);
+    CHECK(options.selected == 4);
+    CHECK(options.top == 1);
+
+    options = outputOptions(nullptr, {game}, gone);
+    CHECK_FALSE(options.known);
+    CHECK(labelsOf(options) == Labels{L"Speakers · EVO4"});
+    CHECK(options.selected == 0);
+    CHECK(outputOptions(nullptr, {}, std::nullopt).options.empty());
+
+    CHECK(defaultOutputLabel(&all) == L"Headphones · Arctis");
+    CHECK(defaultOutputLabel(nullptr).empty());
+}
+
+TEST_CASE("scaling: which games are asked about") {
+    using Paths = std::vector<std::wstring>;
+    GameStatus waits;
+    waits.exePath = L"C:\\a.exe";
+    waits.state = GameState::NeedsScalingChoice;
+    GameStatus restart = waits;
+    restart.exePath = L"C:\\b.exe";
+    restart.needsRestart = true;
+    GameStatus fine;
+    fine.exePath = L"C:\\c.exe";
+    fine.state = GameState::Fitted;
+    std::set<std::wstring, PathLess> asked;
+    CHECK(newQuestions({waits, restart, fine}, asked, {}) == Paths{L"C:\\a.exe"});
+    CHECK(newQuestions({waits}, asked, {}).empty());  // Once for each run.
+    CHECK(newQuestions({}, asked, {}).empty());       // It has ended.
+    CHECK(asked.empty());
+    // Those that were changed with many others wait on their own page.
+    CHECK(newQuestions({waits}, asked, {L"c:\\A.exe"}).empty());
+    CHECK(newQuestions({waits}, asked, {}) == Paths{L"C:\\a.exe"});
+}
+
+TEST_CASE("sound: where unpauz0r sends it") {
+    GameProfile game{.exePath = L"C:\\a.exe", .name = L"A", .monitor = dell};
+    game.options = {.borderless = true, .sound = true};
+    CHECK(soundPlace(game) == screenLabel(dell));
+    game.options.borderless = false;
+    CHECK(soundPlace(game).empty());
+    setSound(game, SoundFrom::Fixed, OutputId{L"x", L"Speakers", L"Realtek(R) Audio"});
+    CHECK(soundPlace(game) == L"Speakers · Realtek(R) Audio");
+    setSound(game, SoundFrom::WindowsDefault);
+    game.options.borderless = true;
+    CHECK(soundPlace(game).empty());
 }
 
 TEST_CASE("note: the sound of a game that has to be started again") {

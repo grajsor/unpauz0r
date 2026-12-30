@@ -159,6 +159,12 @@ const Monitor* findMonitor(const std::vector<Monitor>& monitors, const MonitorId
     return nullptr;
 }
 
+bool sameMonitor(const std::optional<MonitorId>& a, const std::optional<MonitorId>& b) {
+    return a.has_value() == b.has_value() &&
+           (!a || (a->maker == b->maker && a->product == b->product &&
+                   a->connector == b->connector && a->targetId == b->targetId));
+}
+
 std::wstring describe(const MonitorId& id) {
     const std::wstring maker(id.maker.begin(), id.maker.end());
     return std::format(L"\"{}\", maker {}, product {}, connector {}, target id {}", id.label,

@@ -8,10 +8,10 @@
 
 Click over to your browser, and the game carries on instead of pausing.<br>
 You keep playing with your controller, whether it is an Xbox controller or a Steam Controller.<br>
-The game's sound comes from the screen it plays on, and your other apps keep playing on your PC.<br>
+The game's sound comes from the screen it plays on, or from any output you pick. Your other apps keep playing where they were.<br>
 For Windows 11, with a launcher you can use from the sofa. Free to use.
 
-[Download](../../releases/latest) | [Shortcuts](#two-shortcuts-to-remember) | [Launcher](#the-launcher) | [Limits](#good-to-know) | [Build it](#build-it-yourself)
+[Download](../../releases/latest) | [Shortcuts](#two-shortcuts-to-remember) | [Monitors](#move-all-your-games-at-once) | [Launcher](#the-launcher) | [Limits](#good-to-know) | [Build it](#build-it-yourself)
 
 <img src="docs/images/launcher.gif" width="900" alt="The launcher: a strip of game icons along the bottom of the TV, with the cursor gliding from one game to the next">
 
@@ -23,17 +23,26 @@ Many games stop as soon as you click somewhere else. They pause, go silent, or n
 
 unpauz0r sits in the tray and keeps the game going, so you can play on the TV with your controller while somebody else uses the PC, or while you do something else yourself. You set a game up once, and it is applied every time the game starts.
 
-![The main window: a list of games on the left, and for the chosen game which screen it plays on, what happens on that screen, and what happens while other apps are used](docs/images/games.png)
+![The main window: a list of games on the left, and for the chosen game which screen it plays on, where its sound comes from, what happens on that screen, and what happens while other apps are used](docs/images/games.png)
 
 | Tick this | and the game |
 |---|---|
 | fill the screen | plays borderless on the screen you picked, even if it only knows windowed mode |
-| sound on this screen too | plays through that screen's speakers. Everything else keeps playing on your usual ones |
 | keep the mouse on this screen | holds the mouse until you switch to another app |
 | stay above other windows | is not covered by anything |
 | keep the game running | does not pause when you click somewhere else |
 | controller stays with the game | keeps your Steam Controller while you type in another app, if it was started through Steam. An Xbox controller does not need this |
 | load the helper | gets extra help if it still pauses or goes silent. Experimental, see [good to know](#good-to-know) |
+
+### Pick where the sound comes from
+
+A game can play through the speakers of its screen, through whatever Windows uses at the moment, or always through the one output you pick: your headphones, the speakers on your desk, or the TV while the picture is somewhere else. Everything else on your PC keeps playing where it was.
+
+<div align="center">
+<img src="docs/images/sound.png" width="760" alt="The page of a game with the list of sound outputs open. Each one is shown with the name of its device">
+</div>
+
+If you unplug it, the game uses the Windows default until it is back.
 
 ## Two shortcuts to remember
 
@@ -49,6 +58,18 @@ unpauz0r sits in the tray and keeps the game going, so you can play on the TV wi
 </table>
 
 Both work from any window, so you don't have to click back into the game first. If your keyboard has an <kbd>AltGr</kbd> key, you can use that instead of <kbd>Ctrl</kbd> + <kbd>Alt</kbd>. You can change both in the settings.
+
+## Move all your games at once
+
+Got a new TV, or want everything on the other screen tonight? The **monitors** tab does it for all your games in one go. Pick where they come from and where they go. You can move:
+
+- all your games, or only those of one screen
+- the games of a screen that is no longer connected
+- the games that have no screen yet
+
+You can also swap the games of two screens, and change **fill the screen** and the sound along the way. You see what will happen to each game before you click, and **Undo** takes it all back.
+
+![The monitors tab: the games of the TV are about to move to another screen, with a list of what will change for each of them](docs/images/monitors.png)
 
 ## The launcher
 
@@ -90,6 +111,7 @@ unpauz0r has been tested with games made in various engines, among them Unreal, 
 
 - Without the helper, nothing is loaded into a game. unpauz0r looks for anti-cheat, and if it finds any, keeping the game running stays off until you accept the risk. Nobody can promise how an anti-cheat reacts.
 - An Xbox controller works with games from anywhere, and there is nothing to set up. It goes straight to the game, which only has to keep listening. A few games may not. Other controllers have not been tested.
+- Some games only pick their sound output when they start. unpauz0r tells you if you have to restart a game for that. A few games ignore it and have a sound setting of their own.
 - The Steam Controller only stays with games that are started through Steam. You can add games from elsewhere to your Steam library, and start them from there. For this, unpauz0r uses a Steam command that Valve has not documented, so a Steam update could break it.
 - If Steam runs as administrator, unpauz0r has to as well. There is a setting for that.
 - It only goes online for covers, and only when you ask for them. Then steamgriddb.com gets the name of the game and your key, which unpauz0r stores encrypted. Settings and logs stay on your PC.
@@ -105,7 +127,7 @@ unpauz0r has been tested with games made in various engines, among them Unreal, 
 - **Running on:** when you switch away, the game gets the same messages Windows sends when you switch back to it. For many engines that is enough.
 - **The helper:** some games ask Windows which window is in front instead. Inside such a game, the helper answers that it is the game.
 - **Borderless:** the window loses its frame and is fitted to the screen you picked. Turning it off gives the game its old window back.
-- **Sound:** the game gets its own output in Windows, like in the volume mixer.
+- **Sound:** the game gets its own output in Windows, like in the volume mixer. If Windows gives a device a new ID, as it does with TVs now and then, unpauz0r recognises it by what it is.
 - **Controller:** Windows passes an Xbox controller on to a game whichever window is in front. For the Steam Controller, Steam is told to keep the controller setup of the game, and to go back to normal once the game ends. The launcher reads the controllers directly and sends them nothing.
 
 </details>

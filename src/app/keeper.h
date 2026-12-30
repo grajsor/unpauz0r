@@ -32,7 +32,7 @@ struct KeeperInput {
 
 enum class SoundState {
     Default,     // Of Windows, or what the user has chosen there.
-    OnMonitor,
+    OnMonitor,   // Or on the output that the user has chosen for the game.
     NextStart,   // The game stays with the output it has started with, which is another one.
     OwnOutput,   // The game plays on another one whatever is chosen in Windows.
     Waiting,     // For the game to play something. Windows takes no choice before.
@@ -73,7 +73,7 @@ struct KeeperNotice {
     enum class Kind {
         NeedsAdmin,          // Once for each run of a saved game with an option turned on.
         NeedsScalingChoice,  // The shortcut was used on such a game.
-        SoundNextStart,      // Once for each run of a game whose sound is not on its monitor.
+        SoundNextStart,      // Once for each run of a game whose sound is not where it was sent.
     };
     Kind kind = Kind::NeedsAdmin;
     std::wstring exePath;

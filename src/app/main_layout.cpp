@@ -19,6 +19,7 @@ constexpr int kLeastList = 220;   // And the most is what leaves the page kLeast
 constexpr int kLeastPage = 440;
 constexpr int kThreeColumns = 1000;  // From this width of the content on.
 constexpr int kTwoColumns = 650;
+constexpr int kFourColumns = 1300;
 constexpr int kHead = 1 + kCardHead + 10;
 constexpr int kGap = 12;
 constexpr int kInner = 12;
@@ -53,7 +54,8 @@ public:
         if (!page_.question.empty()) {
             y = question(y);
         }
-        y = cards(screens(y));
+        y = screens(y);
+        y = content() >= kFourColumns ? cards(y) : cards(soundCard(left_, right_, y) + px(kGap));
         layout_.height = y + left_;
         return std::move(layout_);
     }
@@ -122,9 +124,40 @@ private:
         return y + px(kGap);
     }
 
-    // The other three, in as many columns as there is room for. Those side by side end together.
+    int soundCard(int left, int right, int top) {
+        Card card = begin(left, right, top);
+        choice(card, PageItem::SoundScreen, texts_.soundWidths[0], PageItem::SoundScreenNote,
+               page_.sound.screenNote);
+        choice(card, PageItem::SoundDefault, texts_.soundWidths[1], PageItem::SoundDefaultNote,
+               page_.sound.defaultNote);
+        choice(card, PageItem::SoundFixed, texts_.soundWidths[2], PageItem::SoundFixed, L"");
+        const int from = card.inner + px(kCheckText);
+        item(PageItem::Output) = {from, card.at, std::min(from + px(430), card.innerRight),
+                                  card.at + px(kControl)};
+        card.at += px(kControl);
+        if (!page_.sound.note.empty()) {
+            card.at += px(6);
+            note(card, PageItem::SoundNote, page_.sound.note, from);
+        }
+        card.at += px(kAfterOption);
+        return end(card, PageItem::SoundCard, left, right, top);
+    }
+
+    // The other ones, in as many columns as there is room for. Those side by side end together. Where the
+    // sound plays is one of them only if there is a lot, as the names of outputs are long.
     int cards(int y) {
         const int gap = px(kGap);
+        if (content() >= kFourColumns) {
+            const int column = (right_ - left_ - 3 * gap) / 4;
+            const auto from = [&](int which) { return left_ + which * (column + gap); };
+            const int bottom = std::max({soundCard(from(0), from(0) + column, y),
+                                         onCard(from(1), from(1) + column, y),
+                                         otherCard(from(2), from(2) + column, y),
+                                         aboutCard(from(3), right_, y)});
+            endAt(bottom, {PageItem::SoundCard, PageItem::OnCard, PageItem::OtherCard,
+                           PageItem::AboutCard});
+            return bottom;
+        }
         if (content() >= kThreeColumns) {
             const int column = (right_ - left_ - 2 * gap) / 3;
             const int second = left_ + column + gap;
@@ -153,8 +186,6 @@ private:
         if (page_.canFixLater) {
             smallButton(card, PageItem::Fix, texts_.fixWidth);
         }
-        card.at += px(kAfterOption);
-        option(card, PageItem::Sound, PageItem::SoundNote, page_.sound.note, true);
         card.at += px(kAfterOption);
         option(card, PageItem::Mouse, PageItem::MouseNote, page_.lockMouse.note, true);
         card.at += px(kAfterOption);
@@ -230,6 +261,24 @@ private:
         item(box) = {from - px(kFocusRing), card.at, card.innerRight, card.at + px(kRowHeight)};
         card.at += px(kRowHeight);
         note(card, words, text, from + px(kCheckText));
+    }
+    // One of several, with its note beside it, or below if that is too long.
+    void choice(Card& card, PageItem radio, int width, PageItem words, const std::wstring& text) {
+        const int from = card.inner - px(kFocusRing);
+        const int right = std::min(from + px(kFocusRing) + width, card.innerRight);
+        item(radio) = {from, card.at, right, card.at + px(kRowHeight)};
+        const int beside = right + px(8);
+        const int room = card.innerRight - beside;
+        const int line = textHeight_(L"x", card.innerRight - card.inner);
+        if (!text.empty() && room > px(40) && textHeight_(text, room) <= line) {
+            const int at = card.at + (px(kRowHeight) - line) / 2;
+            item(words) = {beside, at, card.innerRight, at + line};
+            card.at += px(kRowHeight + 3);
+            return;
+        }
+        card.at += px(kRowHeight);
+        note(card, words, text, card.inner + px(kCheckText));
+        card.at += px(3);
     }
     void smallButton(Card& card, PageItem which, int width) {
         const int from = card.inner + px(kCheckText);

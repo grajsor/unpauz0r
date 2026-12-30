@@ -296,6 +296,96 @@ TEST_CASE("controls: a check box follows its state and the DPI") {
     CHECK_FALSE(Picture(check).has(theme()[Color::Acc]));
 }
 
+TEST_CASE("controls: a radio button is round, and follows its state and the DPI") {
+    Parent parent;
+    const HWND radio = parent.add(WC_BUTTONW, L"", BS_AUTORADIOBUTTON, {300, 40});
+    styleRadio(radio, Color::Panel);
+    const int left = theme().px(3, parent.dpi);
+    const int size = theme().px(14, parent.dpi);
+    const int top = (40 - size) / 2;
+    const Picture off(radio);
+    CHECK(off.at(left, top) == theme()[Color::Panel]);  // The corner of its box is not painted.
+    CHECK(off.at(left + size / 2, top + size / 2) == theme()[Color::Input]);
+    CHECK_FALSE(off.has(theme()[Color::Acc]));
+    SendMessageW(radio, BM_SETCHECK, BST_CHECKED, 0);
+    const Picture on(radio);
+    CHECK(on.at(left, top) == theme()[Color::Panel]);
+    CHECK(on.at(left + size / 2, top + size / 2) == theme()[Color::Panel]);
+    CHECK(on.has(theme()[Color::Acc]));
+    EnableWindow(radio, FALSE);
+    CHECK_FALSE(Picture(radio).has(theme()[Color::Acc]));
+}
+
+TEST_CASE("controls: the arrow keys choose a radio button, the focus alone does not") {
+    Parent parent;
+    HWND radios[3]{};
+    for (HWND& radio : radios) {
+        radio = parent.add(WC_BUTTONW, L"", BS_AUTORADIOBUTTON | WS_TABSTOP, {100, 20});
+        styleRadio(radio, Color::Panel);
+    }
+    SetWindowLongPtrW(radios[0], GWL_STYLE, GetWindowLongPtrW(radios[0], GWL_STYLE) | WS_GROUP);
+    SendMessageW(radios[1], BM_SETCHECK, BST_CHECKED, 0);
+    const auto chosen = [&] {
+        int which = -1;
+        for (int i = 0; i < 3; ++i) {
+            if (SendMessageW(radios[i], BM_GETCHECK, 0, 0) == BST_CHECKED) {
+                which = which == -1 ? i : 99;
+            }
+        }
+        return which;
+    };
+    SetFocus(radios[0]);
+    CHECK(chosen() == 1);
+    SetFocus(radios[1]);
+    MSG down{radios[1], WM_KEYDOWN, VK_DOWN, 0, 0, {}};
+    CHECK(dialogKey(parent.window, down));
+    CHECK(GetFocus() == radios[2]);
+    CHECK(chosen() == 2);
+}
+
+TEST_CASE("controls: Tab gets to a group whose chosen radio button is disabled") {
+    Parent parent;
+    HWND radios[3]{};
+    for (HWND& radio : radios) {
+        radio = parent.add(WC_BUTTONW, L"", BS_AUTORADIOBUTTON, {100, 20});
+        styleRadio(radio, Color::Panel);
+    }
+    const auto stops = [&] {
+        std::vector<int> found;
+        for (int i = 0; i < 3; ++i) {
+            if ((GetWindowLongPtrW(radios[i], GWL_STYLE) & WS_TABSTOP) != 0) {
+                found.push_back(i);
+            }
+        }
+        return found;
+    };
+    SendMessageW(radios[0], BM_SETCHECK, BST_CHECKED, 0);
+    EnableWindow(radios[0], FALSE);
+    keepReachable(radios);
+    CHECK(stops() == std::vector<int>{1});
+    EnableWindow(radios[0], TRUE);
+    keepReachable(radios);
+    CHECK(stops() == std::vector<int>{0});
+    SendMessageW(radios[0], BM_SETCHECK, BST_UNCHECKED, 0);
+    SendMessageW(radios[2], BM_SETCHECK, BST_CHECKED, 0);
+    keepReachable(radios);
+    CHECK(stops() == std::vector<int>{2});
+}
+
+TEST_CASE("controls: a tile warns in its second line") {
+    Parent parent;
+    const HWND tile = parent.add(WC_BUTTONW, L"", BS_PUSHBUTTON, {200, 60});
+    styleTile(tile, Color::Panel);
+    setTile(tile, L"", L"HHHHHH", false, true);
+    CHECK_FALSE(Picture(tile).hasText(theme()[Color::Warn]));
+    setTile(tile, L"", L"HHHHHH", false, true, true);
+    CHECK(Picture(tile).hasText(theme()[Color::Warn]));
+    // In high contrast a chosen one has a color of its own, on which only one other can be read.
+    theme().set(contrastPalette());
+    setTile(tile, L"", L"HHHHHH", true, true, true);
+    CHECK_FALSE(Picture(tile).hasText(theme()[Color::Warn]));
+}
+
 TEST_CASE("controls: a field has its frame, its hint and its text") {
     const Com com;
     Parent parent;
@@ -338,6 +428,57 @@ TEST_CASE("controls: a drop-down shows its choice") {
     CHECK(picture.hasText(theme()[Color::Fg]));
     SendMessageW(combo, CB_SETCURSEL, 1, 0);
     CHECK_FALSE(Picture(combo).hasText(theme()[Color::Fg]));
+}
+
+TEST_CASE("controls: a drop-down without a choice shows its hint") {
+    Parent parent;
+    const HWND combo = parent.add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                                  {200, 200});
+    styleCombo(combo, Color::Bg);
+    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"HHHHH"));
+    const Picture none(combo);
+    setComboHint(combo, L"HHHHHHHHHHHHHHHHHH");
+    const auto dimAt = [](const Picture& picture) {
+        int count = 0;
+        for (int x = 8; x < 150; ++x) {
+            count += picture.at(x, 13) != theme()[Color::Input];
+        }
+        return count;
+    };
+    CHECK(dimAt(none) == 0);
+    CHECK(dimAt(Picture(combo)) > 10);
+    CHECK_FALSE(Picture(combo).hasText(theme()[Color::Fg]));
+    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+    CHECK(Picture(combo).hasText(theme()[Color::Fg]));
+}
+
+TEST_CASE("controls: a line in the list of a drop-down") {
+    Parent parent;
+    const HWND combo = parent.add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                                  {200, 200});
+    styleCombo(combo, Color::Bg);
+    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L""));
+    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L""));
+    setComboLine(combo, 1);
+    const auto lineIn = [&](UINT row) {
+        const HDC dc = CreateCompatibleDC(nullptr);
+        const HDC screen = GetDC(nullptr);
+        const HBITMAP bitmap = CreateCompatibleBitmap(screen, 100, 26);
+        ReleaseDC(nullptr, screen);
+        const HGDIOBJ old = SelectObject(dc, bitmap);
+        DRAWITEMSTRUCT item{.CtlType = ODT_COMBOBOX, .itemID = row, .hwndItem = combo, .hDC = dc,
+                            .rcItem = {0, 0, 100, 26}};
+        answerControl(WM_DRAWITEM, 0, reinterpret_cast<LPARAM>(&item));
+        const COLORREF top = GetPixel(dc, 50, 0);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        return top == theme()[Color::Line];
+    };
+    CHECK_FALSE(lineIn(0));
+    CHECK(lineIn(1));
+    setComboLine(combo, -1);
+    CHECK_FALSE(lineIn(1));
 }
 
 TEST_CASE("controls: text in the colour it is given") {

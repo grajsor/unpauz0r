@@ -221,7 +221,7 @@ public:
         }
         const std::wstring id = desktop_->chosen[pid];
         // Windows calls it the default while the output is gone, but still remembers it.
-        const bool gone = (id == L"first" || id == L"second") &&
+        const bool gone = (id == L"first" || id == L"second" || id == L"phones") &&
                           std::ranges::find(desktop_->outputs, id, &gz::SoundOutput::id) ==
                               desktop_->outputs.end();
         return gone ? std::wstring() : id;
@@ -1421,6 +1421,100 @@ TEST_CASE("keeper: sound goes to the monitor while the game is borderless") {
         giveTime();
         CHECK(setup.outputOf(game) == L"headphones");
     }
+}
+
+namespace {
+
+const gz::SoundOutput kPhones{L"phones", "", 0, L"Headphones", L"Arctis"};
+const gz::SoundOutput kDesk{L"desk", "", 0, L"Speakers", L"Realtek(R) Audio"};
+
+// Of a game with nothing else turned on.
+void playOn(Setup& setup, const gz::SoundOutput& output) {
+    gz::setSound(setup.input.saved[0], gz::SoundFrom::Fixed, gz::outputId(output));
+    setup.input.saved[0].monitor.reset();
+}
+
+void addOutputs(Setup& setup) {
+    std::vector<gz::SoundOutput> all = setup.look(&Desktop::outputs);
+    all.push_back(kPhones);
+    all.push_back(kDesk);
+    setup.set(&Desktop::outputs, all);
+}
+
+}  // namespace
+
+TEST_CASE("keeper: sound goes to a fixed output, whatever the window does") {
+    Setup setup;
+    DummyGame game;
+    addOutputs(setup);
+    SUBCASE("without a screen") {
+        setup.add(game, kExe, {});
+        playOn(setup, kPhones);
+        setup.keeper->update(setup.input);
+        REQUIRE(eventually([&] { return setup.outputOf(game) == L"phones"; }));
+        CHECK(eventually([&] { return setup.statusOf(kExe).sound == SoundState::OnMonitor; }));
+
+        SUBCASE("and to another one") {
+            playOn(setup, kDesk);
+            setup.keeper->update(setup.input);
+            CHECK(eventually([&] { return setup.outputOf(game) == L"desk"; }));
+        }
+        SUBCASE("until it is that of Windows") {
+            gz::setSound(setup.input.saved[0], gz::SoundFrom::WindowsDefault);
+            setup.keeper->update(setup.input);
+            CHECK(eventually([&] { return setup.outputOf(game).empty(); }));
+        }
+        SUBCASE("until unpauz0r quits") {
+            REQUIRE(setup.keeper->stop(std::chrono::seconds(3)));
+            CHECK(setup.outputOf(game).empty());
+            CHECK_FALSE(setup.hasJournal());
+        }
+        SUBCASE("unless the user chooses another one in Windows") {
+            setup.set(&Desktop::chosen, {{game.pid(), L"headset"}});
+            giveTime();
+            CHECK(setup.outputOf(game) == L"headset");
+        }
+        SUBCASE("while it is there, and again after") {
+            const std::vector<gz::SoundOutput> all = setup.look(&Desktop::outputs);
+            setup.set(&Desktop::outputs, {all[0], all[1], all[3]});
+            CHECK(eventually([&] { return setup.outputOf(game).empty(); }));
+            CHECK(eventually([&] { return setup.statusOf(kExe).sound == SoundState::NoOutput; }));
+            setup.set(&Desktop::outputs, all);
+            CHECK(eventually([&] { return setup.outputOf(game) == L"phones"; }));
+        }
+        SUBCASE("also if Windows gives it a new id") {
+            std::vector<gz::SoundOutput> all = setup.look(&Desktop::outputs);
+            all[2].id = L"phones again";
+            setup.set(&Desktop::outputs, all);
+            CHECK(eventually([&] { return setup.outputOf(game) == L"phones again"; }));
+        }
+    }
+    SUBCASE("also after the shortcut has given the game its own window") {
+        setup.add(game, kExe, kBorderless);
+        gz::setSound(setup.input.saved[0], gz::SoundFrom::Fixed, gz::outputId(kPhones));
+        setup.keeper->update(setup.input);
+        REQUIRE(eventually([&] { return setup.outputOf(game) == L"phones"; }));
+        REQUIRE(setup.reaches(kExe, GameState::Fitted));
+        setup.setFront(game.window());
+        setup.pressHotkey();
+        REQUIRE(setup.reaches(kExe, GameState::Idle));
+        giveTime();
+        CHECK(setup.outputOf(game) == L"phones");
+    }
+}
+
+TEST_CASE("keeper: a game that has to be started again for its fixed output") {
+    Setup setup;
+    DummyGame game;
+    addOutputs(setup);
+    setup.set(&Desktop::playing, {{game.pid(), L"pc"}});
+    setup.add(game, kExe, {});
+    playOn(setup, kPhones);
+    setup.keeper->update(setup.input);
+    CHECK(eventually([&] { return setup.statusOf(kExe).sound == SoundState::NextStart; }));
+    const auto notices = setup.keeper->takeNotices();
+    REQUIRE(notices.size() == 1);
+    CHECK(notices[0].kind == KeeperNotice::Kind::SoundNextStart);
 }
 
 TEST_CASE("keeper: a game that stays with the output it has started with") {

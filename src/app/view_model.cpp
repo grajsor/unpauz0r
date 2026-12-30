@@ -227,27 +227,6 @@ std::wstring statusText(GameState state, const std::optional<MonitorId>& monitor
     return L"Running";
 }
 
-const wchar_t* soundNote(SoundState state) {
-    switch (state) {
-        case SoundState::Default:
-        case SoundState::OnMonitor:
-            break;
-        case SoundState::NextStart:
-            return L"the game only picks its output when it starts";
-        case SoundState::OwnOutput:
-            return L"the game picks its own output · look in its options";
-        case SoundState::Waiting:
-            return L"moves as soon as the game plays something";
-        case SoundState::NoOutput:
-            return L"this screen has no sound output";
-        case SoundState::Ambiguous:
-            return L"several screens of this model are connected";
-        case SoundState::Failed:
-            return L"Windows did not allow it · use its volume mixer";
-    }
-    return L"";
-}
-
 bool isValidUtf16(std::wstring_view text) {
     return text.empty() ||
            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
@@ -270,12 +249,13 @@ std::vector<GameRow> mergeGames(const std::vector<RunningGame>& running,
             rows, [&](const GameRow& row) { return sameGame(row.exePath, game.exePath); });
         if (listed == rows.end()) {
             rows.push_back({game.exePath, game.name, game.engine, false, true, game.monitor,
-                            game.options, game.picture});
+                            game.options, game.picture, game.output});
         } else if (!listed->saved) {
             listed->saved = true;
             listed->monitor = game.monitor;
             listed->options = game.options;
             listed->picture = game.picture;
+            listed->output = game.output;
         }
     }
     std::ranges::sort(rows, [](const GameRow& a, const GameRow& b) {
@@ -352,6 +332,76 @@ std::vector<RECT> monitorPicture(const std::vector<RECT>& bounds, SIZE area, int
     return places;
 }
 
+const wchar_t* soundNote(SoundState state) {
+    switch (state) {
+        case SoundState::Default:
+        case SoundState::OnMonitor:
+            break;
+        case SoundState::NextStart:
+            return L"the game only picks its output when it starts";
+        case SoundState::OwnOutput:
+            return L"the game picks its own output · look in its options";
+        case SoundState::Waiting:
+            return L"moves as soon as the game plays something";
+        case SoundState::NoOutput:
+            return L"this screen has no sound output";
+        case SoundState::Ambiguous:
+            return L"several screens of this model are connected";
+        case SoundState::Failed:
+            return L"Windows did not allow it · use its volume mixer";
+    }
+    return L"";
+}
+
+OutputOptions outputOptions(const std::vector<SoundOutput>* connected,
+                            const std::vector<GameProfile>& saved,
+                            const std::optional<OutputId>& chosen) {
+    OutputOptions result;
+    result.known = connected != nullptr;
+    std::set<std::wstring> used;
+    if (connected != nullptr) {
+        for (const GameProfile& game : saved) {
+            if (game.output) {
+                used.insert(findSavedOutput(*connected, *game.output).id);
+            }
+        }
+        for (const SoundOutput& output : *connected) {
+            if (output.isDefault) {
+                used.insert(output.id);
+            }
+            result.options.push_back({outputLabel(outputId(output)), outputId(output)});
+        }
+    }
+    const auto isUsed = [&](const OutputOptions::Option& option) { return used.contains(option.id.id); };
+    std::ranges::sort(result.options, [&](const auto& a, const auto& b) {
+        return isUsed(a) != isUsed(b) ? isUsed(a)
+                                      : lstrcmpiW(a.label.c_str(), b.label.c_str()) < 0;
+    });
+    result.top = static_cast<size_t>(std::ranges::count_if(result.options, isUsed));
+    if (chosen) {
+        const std::wstring now =
+            connected != nullptr ? findSavedOutput(*connected, *chosen).id : std::wstring();
+        const auto found = std::ranges::find_if(
+            result.options, [&](const auto& option) { return option.id.id == now; });
+        result.selected = static_cast<size_t>(found - result.options.begin());
+        if (found == result.options.end()) {
+            result.options.push_back(
+                {outputLabel(*chosen) + (connected != nullptr ? L", not connected" : L""), *chosen});
+        }
+    }
+    return result;
+}
+
+std::wstring defaultOutputLabel(const std::vector<SoundOutput>* connected) {
+    if (connected != nullptr) {
+        const auto usual = std::ranges::find_if(*connected, &SoundOutput::isDefault);
+        if (usual != connected->end()) {
+            return outputLabel(outputId(*usual));
+        }
+    }
+    return {};
+}
+
 MonitorOptions monitorOptions(const std::vector<Monitor>* connected,
                               const std::optional<MonitorId>& chosen) {
     MonitorOptions result;
@@ -419,7 +469,8 @@ struct Todo {
     bool sound = false;  // Is elsewhere until the next start.
 };
 
-Todo todoOf(const GameOptions& options, const GameStatus* status) {
+Todo todoOf(const GameOptions& options, const std::optional<OutputId>& output,
+            const GameStatus* status) {
     if (status == nullptr) {
         return {};
     }
@@ -428,13 +479,44 @@ Todo todoOf(const GameOptions& options, const GameStatus* status) {
             .admin = (status->needsAdmin && (options.borderless || options.keepRunning)) ||
                      (status->controllerNeedsAdmin && options.keepRunning && options.controller),
             .restart = status->needsRestart && options.borderless,
-            .sound = status->sound == SoundState::NextStart && options.borderless &&
-                     options.sound && !status->muted};
+            .sound = status->sound == SoundState::NextStart && !status->muted &&
+                     (output || (options.borderless && options.sound))};
 }
 
 }  // namespace
 
-GamePage gamePage(const GameRow& row, const GameStatus* status, const GameFacts& facts) {
+namespace {
+
+SoundRow soundRow(const GameRow& row, const GameStatus* status, const std::wstring& defaultOutput) {
+    SoundRow sound;
+    sound.from = soundFrom(row.options, row.output);
+    sound.canUseScreen = row.monitor && row.options.borderless;
+    if (sound.canUseScreen) {
+        sound.screenNote =
+            screenName(*row.monitor) + L" now, and follows if you change the screen";
+    } else {
+        sound.screenNote = row.monitor ? L"needs fill the screen" : L"choose a screen first";
+        if (sound.from == SoundFrom::Screen) {
+            sound.screenNote += L" · uses the Windows default until then";
+        }
+    }
+    sound.defaultNote = defaultOutput.empty() ? defaultOutput : L"now " + defaultOutput;
+    const bool isSent = sound.from == SoundFrom::Fixed ||
+                        (sound.from == SoundFrom::Screen && sound.canUseScreen);
+    if (status != nullptr && isSent) {
+        const bool isGone = status->sound == SoundState::NoOutput ||
+                            status->sound == SoundState::Ambiguous;
+        sound.note = sound.from == SoundFrom::Fixed && isGone
+                         ? L"not connected · uses the Windows default"
+                         : soundNote(status->sound);
+    }
+    return sound;
+}
+
+}  // namespace
+
+GamePage gamePage(const GameRow& row, const GameStatus* status, const GameFacts& facts,
+                  const std::wstring& defaultOutput) {
     const GameOptions& options = row.options;
     const GameState state = status != nullptr ? status->state : GameState::Idle;
     GamePage page;
@@ -449,11 +531,7 @@ GamePage gamePage(const GameRow& row, const GameStatus* status, const GameFacts&
     page.keepAbove.checked = page.borderless.checked && options.keepAbove;
     page.lockMouse.enabled = page.borderless.checked;
     page.lockMouse.checked = page.borderless.checked && options.lockMouse;
-    page.sound.enabled = page.borderless.checked;
-    page.sound.checked = page.borderless.checked && options.sound;
-    if (page.sound.checked) {
-        page.sound.note = soundNote(status != nullptr ? status->sound : SoundState::Default);
-    }
+    page.sound = soundRow(row, status, defaultOutput);
 
     page.keepRunning.enabled = true;
     page.keepRunning.checked = options.keepRunning;
@@ -498,7 +576,6 @@ GamePage gamePage(const GameRow& row, const GameStatus* status, const GameFacts&
     // What an option does, where there is nothing else to say.
     for (const auto& [option, hint] :
          {std::pair{&page.borderless, L"without a border, also if the game is in a window"},
-          {&page.sound, L"from its speakers, instead of your usual ones"},
           {&page.lockMouse, L"until you switch to another app"},
           {&page.keepAbove, L"nothing covers the game"},
           {&page.keepRunning, L"it does not pause when you click somewhere else"},
@@ -609,7 +686,7 @@ RowWord rowWord(const GameRow& row, const GameStatus* status, const GameFacts& f
     if (!row.running && facts.isGone) {
         return {L"file is gone", Tone::Warn};
     }
-    const Todo todo = todoOf(row.options, status);
+    const Todo todo = todoOf(row.options, row.output, status);
     if (todo.scaling || todo.antiCheat) {
         return {L"question", Tone::Warn};
     }
@@ -641,7 +718,7 @@ PageHead pageHead(const GameRow& row, const GameStatus* status, const GameFacts&
         return facts.starting ? PageHead{L"starting…", Tone::Dim, PageButton::Starting}
                               : PageHead{L"not running", Tone::Dim, PageButton::Start};
     }
-    const Todo todo = todoOf(row.options, status);
+    const Todo todo = todoOf(row.options, row.output, status);
     const bool muted = status != nullptr && status->muted;
     const std::wstring screen = row.monitor ? screenName(*row.monitor) : L"its screen";
     PageHead head{L"running", Tone::Dim, muted ? PageButton::Unmute : PageButton::Mute};
@@ -738,7 +815,7 @@ std::wstring gamesLine(const std::vector<GameStatus>& status, size_t running) {
         return L"no game running";
     }
     const auto questions = std::ranges::count_if(status, [](const GameStatus& game) {
-        const Todo todo = todoOf({}, &game);
+        const Todo todo = todoOf({}, {}, &game);
         return todo.scaling || todo.antiCheat;
     });
     std::wstring line = std::to_wstring(running) + (running == 1 ? L" game running" : L" games running");
@@ -807,6 +884,38 @@ std::wstring noticeText(KeeperNotice::Kind kind, const std::wstring& name, bool 
     return L"Windows scales " + name +
            L", so it may look blurry and lower its resolution. " +
            (isSetUp ? L"Open unpauz0r to choose what to do." : L"Set it up in unpauz0r first.");
+}
+
+std::wstring soundPlace(const GameProfile& game) {
+    switch (soundFrom(game.options, game.output)) {
+        case SoundFrom::Fixed:
+            return outputLabel(*game.output);
+        case SoundFrom::Screen:
+            return game.monitor && game.options.borderless ? screenLabel(*game.monitor)
+                                                           : std::wstring();
+        case SoundFrom::WindowsDefault:
+            break;
+    }
+    return {};
+}
+
+std::vector<std::wstring> newQuestions(const std::vector<GameStatus>& status,
+                                       std::set<std::wstring, PathLess>& asked,
+                                       const std::set<std::wstring, PathLess>& quiet) {
+    std::vector<std::wstring> found;
+    for (const GameStatus& game : status) {
+        // Ett som ställdes in innan det startade står bara och väntar, och ingen jävel vet om det.
+        if (game.state == GameState::NeedsScalingChoice && !game.needsRestart &&
+            !quiet.contains(game.exePath) && asked.insert(game.exePath).second) {
+            found.push_back(game.exePath);
+        }
+    }
+    // Inte förrän spelet är slut, för dess fönster kan ändra sig när fan som helst.
+    std::erase_if(asked, [&](const std::wstring& exe) {
+        return std::ranges::none_of(
+            status, [&](const GameStatus& game) { return sameGame(game.exePath, exe); });
+    });
+    return found;
 }
 
 NoteText soundNoteText(const std::wstring& name, const std::wstring& screen) {

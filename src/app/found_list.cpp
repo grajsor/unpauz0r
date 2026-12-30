@@ -175,10 +175,6 @@ std::vector<GameProfile> FoundList::chosen(const NewGameSetup& setup) const {
 }
 
 NewGameSetup usualSetup(const std::vector<GameProfile>& saved) {
-    const auto same = [](const MonitorId& a, const MonitorId& b) {
-        return a.maker == b.maker && a.product == b.product && a.connector == b.connector &&
-               a.targetId == b.targetId;
-    };
     NewGameSetup usual;
     std::vector<const GameProfile*> games;
     for (const GameProfile& game : saved) {
@@ -187,7 +183,7 @@ NewGameSetup usualSetup(const std::vector<GameProfile>& saved) {
         }
         std::vector<const GameProfile*> alike;
         for (const GameProfile& other : saved) {
-            if (other.monitor && same(*other.monitor, *game.monitor)) {
+            if (sameMonitor(other.monitor, game.monitor)) {
                 alike.push_back(&other);
             }
         }

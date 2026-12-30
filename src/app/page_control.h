@@ -28,6 +28,7 @@ namespace gz {
 struct PageHost {
     std::function<const ScanResult*()> scan;  // The last one, or null.
     std::function<const GameStatus*(std::wstring_view exePath)> statusOf;  // Null if there is none.
+    std::function<const std::vector<SoundOutput>*()> outputs;  // Null while it is not known yet.
     std::function<int(const Card&)> ask;
     std::function<int()> left;
     std::function<void()> gamesChanged;
@@ -76,6 +77,7 @@ private:
     bool acceptHelper();
     bool isStillShown(const std::wstring& exePath) const;
     void chooseMonitor(size_t option);
+    void chooseSound(SoundFrom from);
     void startShown();
     void openFolder();
     void removeSaved();
@@ -104,6 +106,7 @@ private:
     GamePage page_;
     PageHead head_;
     MonitorOptions monitors_;
+    OutputOptions outputs_;
     log::OnChange selectionLog_;
 };
 

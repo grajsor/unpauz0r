@@ -56,6 +56,12 @@ constexpr IID kPolicyConfig{
 constexpr IID kPolicyConfigBefore21H2{
     0x2a59116d, 0x6c4f, 0x45e0, {0xa7, 0x4f, 0x70, 0x7e, 0x3f, 0xef, 0x92, 0x58}};
 
+// PKEY_Device_DeviceDesc and PKEY_DeviceInterface_FriendlyName, whose header only declares them.
+constexpr PROPERTYKEY kOutputName{
+    {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 2};
+constexpr PROPERTYKEY kOutputDevice{
+    {0x026e516e, 0xb814, 0x414b, {0x83, 0xcd, 0x85, 0x6d, 0x6f, 0xef, 0x48, 0x22}}, 2};
+
 struct HStringDeleter {
     void operator()(HSTRING__* text) const { WindowsDeleteString(text); }
 };
@@ -119,6 +125,17 @@ bool readSink(IMMDevice& device, KSJACK_SINK_INFORMATION& sink) {
            SUCCEEDED(information->GetJackSinkInformation(&sink));
 }
 
+std::wstring textAt(IPropertyStore& properties, const PROPERTYKEY& key) {
+    PROPVARIANT value;
+    PropVariantInit(&value);
+    std::wstring text;
+    if (SUCCEEDED(properties.GetValue(key, &value)) && value.vt == VT_LPWSTR && value.pwszVal != nullptr) {
+        text = value.pwszVal;
+    }
+    PropVariantClear(&value);
+    return text;
+}
+
 std::wstring idOf(IMMDevice& device) {
     LPWSTR id = nullptr;
     std::wstring result;
@@ -129,6 +146,16 @@ std::wstring idOf(IMMDevice& device) {
     return result;
 }
 
+std::wstring defaultOutput() {
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> device;
+    return SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                      IID_PPV_ARGS(&enumerator))) &&
+                   SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device))
+               ? idOf(*device.Get())
+               : std::wstring();
+}
+
 // Told by Windows on threads of its own.
 class OutputListener
     : public Microsoft::WRL::RuntimeClass<
@@ -137,7 +164,9 @@ public:
     IFACEMETHODIMP OnDeviceStateChanged(LPCWSTR, DWORD) override { return onChange(); }
     IFACEMETHODIMP OnDeviceAdded(LPCWSTR) override { return onChange(); }
     IFACEMETHODIMP OnDeviceRemoved(LPCWSTR) override { return onChange(); }
-    IFACEMETHODIMP OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+        return flow == eRender && role == eMultimedia ? onChange() : S_OK;
+    }
     IFACEMETHODIMP OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 
     std::atomic<bool> changed = false;
@@ -232,7 +261,9 @@ Sound::~Sound() = default;
 OutputLookup findOutput(const std::vector<SoundOutput>& outputs,
                         const std::vector<Monitor>& monitors, const MonitorId& monitor) {
     const auto sameModel = [&](const auto& other) {
-        return other.maker == monitor.maker && other.product == monitor.product;
+        // Högtalare har ingen tillverkare, och det har inte varenda skitskärm heller.
+        return !other.maker.empty() && other.maker == monitor.maker &&
+               other.product == monitor.product;
     };
     const auto found = std::ranges::find_if(outputs, sameModel);
     if (found == outputs.end()) {
@@ -243,6 +274,36 @@ OutputLookup findOutput(const std::vector<SoundOutput>& outputs,
         return {OutputMatch::Ambiguous, {}};
     }
     return {OutputMatch::Found, found->id};
+}
+
+OutputId outputId(const SoundOutput& output) {
+    return {output.id, output.name, output.device, output.maker, output.product};
+}
+
+OutputLookup findSavedOutput(const std::vector<SoundOutput>& outputs, const OutputId& saved) {
+    if (std::ranges::find(outputs, saved.id, &SoundOutput::id) != outputs.end()) {
+        return {OutputMatch::Found, saved.id};
+    }
+    const auto isSame = [&](const SoundOutput& output) {
+        return output.maker == saved.maker && output.product == saved.product &&
+               (!saved.maker.empty() ||
+                (output.name == saved.name && output.device == saved.device));
+    };
+    const auto found = std::ranges::find_if(outputs, isSame);
+    if (found == outputs.end()) {
+        return {};
+    }
+    return std::ranges::count_if(outputs, isSame) > 1
+               ? OutputLookup{OutputMatch::Ambiguous, {}}
+               : OutputLookup{OutputMatch::Found, found->id};
+}
+
+std::wstring outputLabel(const OutputId& output) {
+    const std::wstring& device = output.device;
+    if (output.name.empty()) {
+        return device.empty() ? L"unnamed output" : device;
+    }
+    return output.maker.empty() && !device.empty() ? output.name + L" · " + device : output.name;
 }
 
 std::wstring packOutputId(const std::wstring& id) {
@@ -260,17 +321,24 @@ std::wstring unpackOutputId(std::wstring_view packed) {
 
 std::vector<SoundOutput> Sound::outputs() {
     std::vector<SoundOutput> result;
+    const std::wstring usual = defaultOutput();
     for (const ComPtr<IMMDevice>& device : playingDevices()) {
-        KSJACK_SINK_INFORMATION sink{};
-        if (!readSink(*device.Get(), sink)) {
+        SoundOutput output{.id = idOf(*device.Get())};
+        if (output.id.empty()) {
             continue;
         }
-        std::string maker = decodeMaker(sink.ManufacturerId);
-        LPWSTR id = nullptr;
-        if (!maker.empty() && SUCCEEDED(device->GetId(&id))) {
-            result.push_back({id, std::move(maker), sink.ProductId});
+        KSJACK_SINK_INFORMATION sink{};
+        if (readSink(*device.Get(), sink)) {
+            output.maker = decodeMaker(sink.ManufacturerId);
+            output.product = output.maker.empty() ? 0 : sink.ProductId;
         }
-        CoTaskMemFree(id);
+        if (ComPtr<IPropertyStore> properties;
+            SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties))) {
+            output.name = textAt(*properties.Get(), kOutputName);
+            output.device = textAt(*properties.Get(), kOutputDevice);
+        }
+        output.isDefault = output.id == usual;
+        result.push_back(std::move(output));
     }
     return result;
 }

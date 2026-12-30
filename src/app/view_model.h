@@ -3,7 +3,9 @@
 #include "app/keeper.h"
 #include "app/scanner.h"
 #include "core/discovery.h"
+#include "core/game_path.h"
 #include "core/monitors.h"
+#include "core/sound.h"
 #include "core/store.h"
 #include "ui/card.h"
 #include "ui/tone.h"
@@ -31,6 +33,7 @@ struct GameRow {
     std::optional<MonitorId> monitor;
     GameOptions options;
     std::wstring picture{};
+    std::optional<OutputId> output{};
 };
 
 // Running games first, then the saved ones that are not running, each sorted by name. A game is
@@ -96,6 +99,34 @@ MonitorOptions monitorOptions(const std::vector<Monitor>* connected,
 MonitorOptions launcherScreens(const std::vector<Monitor>* connected,
                                const std::optional<MonitorId>& chosen);
 
+// The outputs to choose from.
+struct OutputOptions {
+    struct Option {
+        std::wstring label;
+        OutputId id;
+
+        bool operator==(const Option&) const = default;
+    };
+    std::vector<Option> options;
+    size_t top = 0;  // So many of the first ones are used by games, or are the default of Windows.
+    std::optional<size_t> selected;
+    bool known = false;
+
+    bool operator==(const OutputOptions&) const = default;
+};
+
+// `connected` is null while it is not known yet. A chosen one that is not there gets an option of its
+// own, at the end.
+OutputOptions outputOptions(const std::vector<SoundOutput>* connected,
+                            const std::vector<GameProfile>& saved,
+                            const std::optional<OutputId>& chosen);
+
+// The default of Windows by its name, or empty.
+std::wstring defaultOutputLabel(const std::vector<SoundOutput>* connected);
+
+// What there is to know about the sound of a game that goes to its screen. Empty if it is all right.
+const wchar_t* soundNote(SoundState state);
+
 // Where to draw monitors with these bounds in a picture of at most `area`, as they stand, with `gap`
 // between them. Those that are mirrored divide their place.
 std::vector<RECT> monitorPicture(const std::vector<RECT>& bounds, SIZE area, int gap);
@@ -108,11 +139,22 @@ struct OptionRow {
     bool operator==(const OptionRow&) const = default;
 };
 
+// The choice where a game plays its sound.
+struct SoundRow {
+    SoundFrom from = SoundFrom::WindowsDefault;
+    bool canUseScreen = false;
+    std::wstring screenNote{};
+    std::wstring defaultNote{};
+    std::wstring note{};  // What there is to know while the game runs.
+
+    bool operator==(const SoundRow&) const = default;
+};
+
 struct GamePage {
     OptionRow borderless;
     OptionRow keepAbove;
     OptionRow lockMouse;
-    OptionRow sound;
+    SoundRow sound;
     OptionRow keepRunning;
     OptionRow controller;
     OptionRow helper;
@@ -127,7 +169,9 @@ struct GamePage {
     bool operator==(const GamePage&) const = default;
 };
 
-GamePage gamePage(const GameRow& row, const GameStatus* status, const GameFacts& facts);
+// `defaultOutput` is what Windows uses now, see defaultOutputLabel().
+GamePage gamePage(const GameRow& row, const GameStatus* status, const GameFacts& facts,
+                  const std::wstring& defaultOutput = {});
 
 enum class PageButton { Start, Starting, Mute, Unmute, RunAsAdmin, UseMoved, ChooseFile };
 
@@ -199,6 +243,13 @@ struct NoteText {
 
     bool operator==(const NoteText&) const = default;
 };
+// Where unpauz0r sends the sound of the game. Empty if it leaves that to Windows.
+std::wstring soundPlace(const GameProfile& game);
+// The games that wait for an answer about scaling and have not been asked about in this run. Adds them
+// to `asked`, but leaves out those of `quiet`.
+std::vector<std::wstring> newQuestions(const std::vector<GameStatus>& status,
+                                       std::set<std::wstring, PathLess>& asked,
+                                       const std::set<std::wstring, PathLess>& quiet);
 NoteText soundNoteText(const std::wstring& name, const std::wstring& screen);
 
 std::wstring startupMessage(const Store& store);

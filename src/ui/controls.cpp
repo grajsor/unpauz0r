@@ -29,6 +29,9 @@ struct Style {
     std::wstring name;    // Of a tile: its first line.
     bool chosen = false;
     bool dashed = false;
+    bool warn = false;    // Of a tile.
+    bool round = false;   // Of a check: it is a radio button.
+    int lineAbove = -1;   // Of a drop-down, see setComboLine().
     HICON icon = nullptr;
     int iconSize = 0;
     bool byMouse = false;  // Of a tab: it was pressed with it.
@@ -101,13 +104,19 @@ void paintCheck(HWND window, const Style& style, HDC target) {
     if (checked && focused) {
         RECT ring = well;
         InflateRect(&ring, inset, inset);
-        roundBox(dc, ring, theme().px(5, dpi), under, theme()[Color::Acc]);
+        roundBox(dc, ring, style.round ? size / 2 + inset : theme().px(5, dpi), under,
+                 theme()[Color::Acc]);
     }
     const Color line = checked || focused ? Color::Acc : Color::FieldLine;
-    roundBox(dc, well, theme().px(3, dpi), theme()[checked ? Color::Acc : Color::Input],
-             theme()[line]);
-    if (checked) {
-        checkMark(dc, well, theme()[Color::OnFill], dpi);
+    if (style.round) {
+        roundBox(dc, well, size / 2, checked ? under : theme()[Color::Input], theme()[line],
+                 checked ? theme().px(4, dpi) : 1);
+    } else {
+        roundBox(dc, well, theme().px(3, dpi), theme()[checked ? Color::Acc : Color::Input],
+                 theme()[line]);
+        if (checked) {
+            checkMark(dc, well, theme()[Color::OnFill], dpi);
+        }
     }
     if ((state & BST_INDETERMINATE) != 0) {
         const int left = well.left + (size - theme().px(8, dpi)) / 2;
@@ -181,7 +190,10 @@ void paintTile(HWND window, const Style& style, HDC target) {
         line.top = line.bottom;
         line.bottom += second;
         text(dc, style.hint, line, fontOf(window, FontRole::Small),
-             theme()[style.chosen ? Color::SelFg : Color::Dim], kFormat);
+             theme()[style.warn && !(style.chosen && theme().isContrast()) ? Color::Warn
+                     : style.chosen                                        ? Color::SelFg
+                                                                           : Color::Dim],
+             kFormat);
     }
 }
 
@@ -264,8 +276,10 @@ void paintCombo(HWND window, const Style& style, HDC target) {
     RECT label = area;
     label.left += theme().px(8, dpi);
     label.right = sign.left;
-    text(canvas.dc(), choiceOf(window, static_cast<WPARAM>(SendMessageW(window, CB_GETCURSEL, 0, 0))),
-         label, fontOf(window, style.font), theme()[Color::Fg],
+    const LRESULT chosen = SendMessageW(window, CB_GETCURSEL, 0, 0);
+    text(canvas.dc(),
+         chosen == CB_ERR ? style.hint : choiceOf(window, static_cast<WPARAM>(chosen)), label,
+         fontOf(window, style.font), theme()[chosen == CB_ERR ? Color::Dim : Color::Fg],
          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     if (IsWindowEnabled(window) == FALSE) {
         fade(canvas.dc(), area, theme()[style.surface], kDisabled);
@@ -437,6 +451,12 @@ LRESULT CALLBACK styledProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
             return result;
         }
+        case WM_MOUSEWHEEL:
+            // Den som rullar sidan vill för fan inte råka välja något annat på köpet.
+            if (style.kind == Kind::Combo && SendMessageW(window, CB_GETDROPPEDSTATE, 0, 0) == FALSE) {
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+            break;
         case WM_MOUSEMOVE:
             if (ours && !style.hot) {
                 style.hot = true;
@@ -480,6 +500,10 @@ void drawItem(const DRAWITEMSTRUCT& item, const Style& style) {
         text(item.hDC, choiceOf(item.hwndItem, item.itemID), label, fontOf(item.hwndItem, style.font),
              theme()[selected ? Color::SelFg : Color::Fg],
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        if (style.lineAbove == static_cast<int>(item.itemID)) {
+            fill(item.hDC, {item.rcItem.left, item.rcItem.top, item.rcItem.right, item.rcItem.top + 1},
+                 theme()[Color::Line]);
+        }
     }
 }
 
@@ -533,14 +557,16 @@ void styleTile(HWND button, Color surface) {
 }
 
 void setTile(HWND button, const std::wstring& name, const std::wstring& detail, bool chosen,
-             bool dashed) {
+             bool dashed, bool warn) {
     Style* const style = styleOf(button);
     if (style != nullptr &&
-        (style->name != name || style->hint != detail || style->chosen != chosen)) {
+        (style->name != name || style->hint != detail || style->chosen != chosen ||
+         style->dashed != dashed || style->warn != warn)) {
         style->name = name;
         style->hint = detail;
         style->chosen = chosen;
         style->dashed = dashed;
+        style->warn = warn;
         InvalidateRect(button, nullptr, FALSE);
     }
 }
@@ -564,6 +590,41 @@ void styleEdit(HWND edit, const std::wstring& hint, Color surface) {
 
 void styleCombo(HWND combo, Color surface) {
     apply(combo, {.kind = Kind::Combo, .surface = surface});
+}
+
+void styleRadio(HWND button, Color surface) {
+    apply(button, {.kind = Kind::Check, .surface = surface, .text = Color::Dim, .round = true});
+    SendMessageW(button, BM_SETDONTCLICK, TRUE, 0);
+}
+
+void keepReachable(std::span<const HWND> radios) {
+    const auto canStop = [](HWND radio) { return IsWindowEnabled(radio) != FALSE; };
+    auto stop = std::ranges::find_if(radios, [&](HWND radio) {
+        return canStop(radio) && SendMessageW(radio, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    });
+    if (stop == radios.end()) {
+        stop = std::ranges::find_if(radios, canStop);
+    }
+    for (auto radio = radios.begin(); radio != radios.end(); ++radio) {
+        const LONG_PTR style = GetWindowLongPtrW(*radio, GWL_STYLE);
+        const LONG_PTR wanted = radio == stop ? style | WS_TABSTOP : style & ~WS_TABSTOP;
+        if (wanted != style) {
+            SetWindowLongPtrW(*radio, GWL_STYLE, wanted);
+        }
+    }
+}
+
+void setComboHint(HWND combo, const std::wstring& hint) {
+    if (Style* const style = styleOf(combo); style != nullptr && style->hint != hint) {
+        style->hint = hint;
+        InvalidateRect(combo, nullptr, FALSE);
+    }
+}
+
+void setComboLine(HWND combo, int above) {
+    if (Style* const style = styleOf(combo)) {
+        style->lineAbove = above;
+    }
 }
 
 void styleText(HWND label, FontRole font, Color text, Color surface) {
